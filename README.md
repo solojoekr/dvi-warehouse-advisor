@@ -1,7 +1,4 @@
---- a/README.md
-+++ b/README.md
-@@ -3,7 +3,7 @@
- 
+
  给 [Deep Vein Idle](https://deepveinidle.com/) 用的篡改猴（Tampermonkey）用户脚本。
  
 -鼠标停在仓库里的任意物品上，浮窗会**分层**告诉你这件东西怎么处置最划算——每种行为的收益都列出来，**包括亏的**，最后统一排序。
