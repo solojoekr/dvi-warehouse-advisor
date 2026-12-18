@@ -63,9 +63,11 @@
 
 这个脚本从游戏里逆向数据、逐层验证口径，前前后后调了不少时间。如果它帮你省了钱或者省了决策时间，欢迎打赏支持一下：
 
-<img src="./sponsor/wechat-pay.jpg" alt="微信支付收款码" width="240">
+![微信支付收款码](https://raw.githubusercontent.com/solojoekr/dvi-warehouse-advisor/main/sponsor/wechat-pay.jpg)
 
 微信扫码，随缘打赏 ☕
+
+> 图片加载不出来？[点这里直接打开收款码](https://raw.githubusercontent.com/solojoekr/dvi-warehouse-advisor/main/sponsor/wechat-pay.jpg)
 
 ## 许可
 
