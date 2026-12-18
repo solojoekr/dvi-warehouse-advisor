@@ -1,10 +1,12 @@
 // ==UserScript==
 // @name         DVI 仓库处置顾问
 // @namespace    https://dviconomy.pages.dev/
-// @version      2.7.0
+// @version      2.7.1
 // @description  在 Deep Vein Idle 仓库中，鼠标悬停道具时浮窗分层显示该物品的全部处置行为（市场/商人 / 炼金 / 家园 / 派生制作 / 精通），每种行为都给出每件净收益（含负收益），并统一排序；炼金界面额外标注每个可溶解物品的溶解盈亏。
 // @author       solojoekr
 // @license      MIT
+// @updateURL    https://update.greasyfork.org/scripts/611578/DVI%20%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE.meta.js
+// @downloadURL  https://update.greasyfork.org/scripts/611578/DVI%20%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE.user.js
 // @match        https://deepveinidle.com/*
 // @match        https://www.deepveinidle.com/*
 // @match        https://cn.deepveinidle.com/*
