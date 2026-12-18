@@ -1069,7 +1069,7 @@
   // 在 .al-trow 末尾插入「盈亏」列，并在已选汇总处给出合计。
   const AL_CLS = 'dvi-al-cell';
   const AL_SUM_CLS = 'dvi-al-sum';
-  const VERSION = '2.7.0';
+  const VERSION = '2.7.1';
 
   function styleOnce() {
     if (document.getElementById('dvi-al-style')) return;
@@ -1408,8 +1408,33 @@
   try { watchAlchemy(); } catch (e) { /* ignore */ }
 
   // ================= 右上角设置按钮 =================
-  // 游戏本身在右上角有菜单按钮，我们放在它左侧、稍微往下，避开游戏 UI。
+  // 游戏右上角有一排按钮（投票/更新/邮件/菜单），实测占 x 1069–1233、y 6–40。
+  // 早先放在 top:12px right:12px 正好压在「菜单切换」按钮上，玩家点不到游戏菜单。
+  // 现在放到那排按钮的**下方**（top:48px），避开游戏 UI。
   let settingsBtn = null, settingsPanel = null;
+
+  /** 游戏右上角那排按钮的底边 y —— 我们的按钮放在它下面，绝不重叠 */
+  function topBarBottom() {
+    let bottom = 0;
+    for (const el of document.querySelectorAll('.top-controls, .top-icon, .top-menu-toggle, .top-bar')) {
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4 || r.top > 200) continue;
+      if (r.right < window.innerWidth - 400) continue;          // 只看右上角那一片
+      bottom = Math.max(bottom, r.bottom);
+    }
+    return bottom;
+  }
+
+  function positionSettings() {
+    if (!settingsBtn) return;
+    // 游戏顶栏底边 + 8px 间距；量不到（页面异常/游戏未渲染）就退回 48px
+    const base = topBarBottom();
+    const top = base > 0 ? Math.round(base + 8) : 48;
+    settingsBtn.style.top = top + 'px';
+    if (settingsPanel) settingsPanel.style.top = (top + 36) + 'px';
+  }
 
   function buildSettings() {
     if (settingsBtn && document.body.contains(settingsBtn)) return;
@@ -1420,7 +1445,7 @@
     settingsBtn.title = 'DVI 仓库处置顾问 · 显示设置';
     settingsBtn.textContent = '⚙️';
     settingsBtn.style.cssText = [
-      'position:fixed', 'top:12px', 'right:12px', 'z-index:2147483646',
+      'position:fixed', 'top:48px', 'right:12px', 'z-index:2147483646',
       'width:30px', 'height:30px', 'border-radius:8px',
       'border:1px solid #3a4356', 'background:rgba(18,22,30,.92)', 'color:#e8ecf3',
       'font-size:15px', 'line-height:1', 'cursor:pointer', 'padding:0',
@@ -1438,7 +1463,7 @@
     settingsPanel = document.createElement('div');
     settingsPanel.id = 'dvi-advisor-settings';
     settingsPanel.style.cssText = [
-      'position:fixed', 'top:48px', 'right:12px', 'z-index:2147483646',
+      'position:fixed', 'top:84px', 'right:12px', 'z-index:2147483646',
       'width:250px', 'display:none',
       'background:rgba(18,22,30,.98)', 'color:#e8ecf3',
       'border:1px solid #3a4356', 'border-radius:10px',
@@ -1447,6 +1472,7 @@
       'padding:10px 12px'
     ].join(';');
     document.body.appendChild(settingsPanel);
+    positionSettings();
     paintSettingsPanel();
   }
 
@@ -1491,6 +1517,7 @@
 
   function toggleSettingsPanel(force) {
     if (!settingsPanel) buildSettings();
+    positionSettings();               // 游戏顶栏可能出现/变化，每次打开都重新量
     const show = force === undefined ? settingsPanel.style.display === 'none' : force;
     settingsPanel.style.display = show ? 'block' : 'none';
     if (show) paintSettingsPanel();
@@ -1511,7 +1538,13 @@
     }
   }, true);
 
+  // 窗口尺寸变了重新定位（游戏顶栏宽度会跟着变）
+  window.addEventListener('resize', () => { try { positionSettings(); } catch (e) { /* ignore */ } });
+
   try { buildSettings(); } catch (e) { /* ignore */ }
+  // 游戏界面是异步渲染的，过一会儿再量一次，确保按钮落在顶栏下方
+  setTimeout(() => { try { positionSettings(); } catch (e) { /* ignore */ } }, 1500);
+  setTimeout(() => { try { positionSettings(); } catch (e) { /* ignore */ } }, 4000);
 
   // ================= 菜单：精通点估值 =================
   try {
