@@ -5,9 +5,11 @@ work/
 # WorkBuddy 项目数据
 .workbuddy/
 
-# 截图等临时产物
+# 截图等临时产物（sponsor/ 下的收款码是仓库正式内容，不排除）
 *.jpg
 *.png
+!sponsor/*.jpg
+!sponsor/*.png
 
 # 系统文件
 .DS_Store
