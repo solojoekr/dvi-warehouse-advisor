@@ -3,7 +3,8 @@
 // @namespace    https://dviconomy.pages.dev/
 // @version      2.7.0
 // @description  在 Deep Vein Idle 仓库中，鼠标悬停道具时浮窗分层显示该物品的全部处置行为（市场/商人 / 炼金 / 家园 / 派生制作 / 精通），每种行为都给出每件净收益（含负收益），并统一排序；炼金界面额外标注每个可溶解物品的溶解盈亏。
-// @author       you
+// @author       solojoekr
+// @license      MIT
 // @match        https://deepveinidle.com/*
 // @match        https://www.deepveinidle.com/*
 // @match        https://cn.deepveinidle.com/*
