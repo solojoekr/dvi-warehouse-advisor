@@ -1,0 +1,14 @@
+# work/ 目录：抓取的第三方数据、临时探针、截图
+# 成品脚本不依赖它，仅在重新构建时需要
+work/
+
+# WorkBuddy 项目数据
+.workbuddy/
+
+# 截图等临时产物
+*.jpg
+*.png
+
+# 系统文件
+.DS_Store
+Thumbs.db
