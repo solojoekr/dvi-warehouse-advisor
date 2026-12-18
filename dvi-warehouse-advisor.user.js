@@ -1,12 +1,9 @@
 // ==UserScript==
 // @name         DVI 仓库处置顾问
 // @namespace    https://dviconomy.pages.dev/
-// @version      2.7.1
+// @version      2.7.2
 // @description  在 Deep Vein Idle 仓库中，鼠标悬停道具时浮窗分层显示该物品的全部处置行为（市场/商人 / 炼金 / 家园 / 派生制作 / 精通），每种行为都给出每件净收益（含负收益），并统一排序；炼金界面额外标注每个可溶解物品的溶解盈亏。
-// @author       solojoekr
-// @license      MIT
-// @updateURL    https://update.greasyfork.org/scripts/611578/DVI%20%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE.meta.js
-// @downloadURL  https://update.greasyfork.org/scripts/611578/DVI%20%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE.user.js
+// @author       you
 // @match        https://deepveinidle.com/*
 // @match        https://www.deepveinidle.com/*
 // @match        https://cn.deepveinidle.com/*
@@ -772,7 +769,9 @@
       'max-width:470px', 'min-width:330px',
       // 高度上限：派生路径多的物品（如陨铁锭 15 条）会把浮窗撑到上千像素，
       // 盖住半个屏幕。限制在视口的 62% 以内，超出部分滚动查看。
-      'max-height:62vh', 'overflow-y:auto', 'overflow-x:hidden',
+      // 用 max(240px, 62vh) 保底：视口异常矮时也不会塌成一条细黑条。
+      'max-height:max(240px,62vh)', 'min-height:60px',
+      'overflow-y:auto', 'overflow-x:hidden', 'box-sizing:border-box',
       'scrollbar-width:thin', 'scrollbar-color:#3a4356 transparent',
       'background:rgba(18,22,30,.97)', 'color:#e8ecf3',
       'border:1px solid #3a4356', 'border-radius:10px',
@@ -916,7 +915,14 @@
    * 只有光标贴近屏幕底部、往下放不下时才向上翻，避免无谓地盖住上半屏。
    */
   function place(x, y) {
+    if (!tip) return;
+    // 防御：浮窗处于 display:none（hide 的 120ms 定时器刚触发）时 offsetWidth/Height 都是 0，
+    // 此时算出的位置会让浮窗塌成 0×0 —— 但它有背景色和边框，就会渲染成一条细黑条。
+    // 实测偶发出现横跨屏幕的黑线，根因就是 mousemove 在 hide 之后又调了 place()。
+    if (tip.style.display === 'none') return;
     const w = tip.offsetWidth, h = tip.offsetHeight;
+    if (w < 2 || h < 2) return;          // 还没布局好，跳过本次定位
+
     const pad = 16;
     const vw = window.innerWidth, vh = window.innerHeight;
     // 优先左侧
@@ -938,13 +944,35 @@
   function show(id, x, y) {
     const st = getState();
     ensureTip();
+    let html;
+    try {
+      html = render(id, st);
+    } catch (e) {
+      // render 抛异常时不能让浮窗留着 —— 空内容 + 有背景/边框 = 一条细黑条
+      hideNow();
+      return;
+    }
+    // 内容为空或过短同样不留浮窗
+    if (!html || html.length < 40) { hideNow(); return; }
+
     currentId = id;
-    tip.innerHTML = render(id, st);
+    tip.innerHTML = html;
     tip.style.display = 'block';
     tip.scrollTop = 0;                       // 每次换物品都回到顶部
     place(x, y);
     markOverflow();
     clearTimeout(hideTimer);
+    // 自检：下一帧确认浮窗尺寸正常。异常（塌成细条）就立刻收起，
+    // 这是黑条的最后一道防线 —— 宁可不要浮窗，也不能在屏幕上留一条黑线。
+    requestAnimationFrame(() => {
+      if (!tip || tip.style.display !== 'block') return;
+      const r = tip.getBoundingClientRect();
+      const thin = (r.height <= 30 && r.width >= 80) || (r.width <= 30 && r.height >= 80);
+      if (thin || r.width < 100 || r.height < 40) {
+        console.warn('[DVI 顾问] 浮窗尺寸异常，已收起', Math.round(r.width) + 'x' + Math.round(r.height));
+        hideNow();
+      }
+    });
   }
 
   /** 内容超出 max-height 时，在顶部加一条「滚轮可看更多」提示 */
@@ -967,6 +995,13 @@
   function hide() {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => { if (tip) tip.style.display = 'none'; currentId = null; }, 120);
+  }
+
+  /** 立刻收起（不等防抖），用于渲染失败等需要马上让路的场合 */
+  function hideNow() {
+    clearTimeout(hideTimer);
+    if (tip) tip.style.display = 'none';
+    currentId = null;
   }
 
   // ================= 事件绑定 =================
@@ -1069,7 +1104,7 @@
   // 在 .al-trow 末尾插入「盈亏」列，并在已选汇总处给出合计。
   const AL_CLS = 'dvi-al-cell';
   const AL_SUM_CLS = 'dvi-al-sum';
-  const VERSION = '2.7.1';
+  const VERSION = '2.7.2';
 
   function styleOnce() {
     if (document.getElementById('dvi-al-style')) return;
@@ -1391,8 +1426,20 @@
 
   function rerender() {
     try {
-      if (tip && tip.style.display === 'block' && currentId) tip.innerHTML = render(currentId, getState());
-    } catch (e) { /* ignore */ }
+      if (tip && tip.style.display === 'block' && currentId) {
+        const html = render(currentId, getState());
+        // 行情切换瞬间 render 可能返回空/极短内容，此时必须收起浮窗，
+        // 否则空浮窗带背景和边框会渲染成一条黑条
+        if (html && html.length >= 40) {
+          tip.innerHTML = html;
+          markOverflow();
+        } else {
+          hideNow();
+        }
+      }
+    } catch (e) {
+      try { hideNow(); } catch (e2) { /* ignore */ }
+    }
     try { paintAlchemy(); } catch (e) { /* ignore */ }
   }
 
@@ -1465,6 +1512,9 @@
     settingsPanel.style.cssText = [
       'position:fixed', 'top:84px', 'right:12px', 'z-index:2147483646',
       'width:250px', 'display:none',
+      // 近黑背景 + 无 min-height：一旦内容为空就会塌成一条 250x20 的黑条。
+      // 给个最小高度兜底。
+      'min-height:120px', 'box-sizing:border-box',
       'background:rgba(18,22,30,.98)', 'color:#e8ecf3',
       'border:1px solid #3a4356', 'border-radius:10px',
       'box-shadow:0 10px 30px rgba(0,0,0,.55)',
@@ -1518,6 +1568,9 @@
   function toggleSettingsPanel(force) {
     if (!settingsPanel) buildSettings();
     positionSettings();               // 游戏顶栏可能出现/变化，每次打开都重新量
+    // 内容为空时不显示 —— 空面板是一条近黑横条
+    if (force !== false && settingsPanel.innerHTML.length < 40) paintSettingsPanel();
+    if (settingsPanel.innerHTML.length < 40) { settingsPanel.style.display = 'none'; return; }
     const show = force === undefined ? settingsPanel.style.display === 'none' : force;
     settingsPanel.style.display = show ? 'block' : 'none';
     if (show) paintSettingsPanel();
