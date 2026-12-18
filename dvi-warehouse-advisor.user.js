@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         DVI 仓库处置顾问
 // @namespace    https://dviconomy.pages.dev/
-// @version      2.6.1
+// @version      2.7.0
 // @description  在 Deep Vein Idle 仓库中，鼠标悬停道具时浮窗分层显示该物品的全部处置行为（市场/商人 / 炼金 / 家园 / 派生制作 / 精通），每种行为都给出每件净收益（含负收益），并统一排序；炼金界面额外标注每个可溶解物品的溶解盈亏。
-// @author       solojoekr
+// @author       you
 // @match        https://deepveinidle.com/*
 // @match        https://www.deepveinidle.com/*
 // @match        https://cn.deepveinidle.com/*
@@ -590,6 +590,32 @@
     { key: 'mastery', name: '精通', icon: '📗' }
   ];
 
+  // ================= 分层可见性设置 =================
+  // 有些玩家不关心某几层（比如只玩市场、不碰炼金），可以在右上角设置里关掉。
+  // 关闭后：分层明细里不显示该层，统一排序里也不出现该层的方案。
+  // 持久化在 GM_setValue('dvi_hidden_layers')。
+  const HIDDEN_KEY = 'dvi_hidden_layers';
+  let hiddenLayers = new Set();
+  try {
+    const raw = typeof GM_getValue === 'function' ? GM_getValue(HIDDEN_KEY, null) : null;
+    if (raw) {
+      const arr = Array.isArray(raw) ? raw : JSON.parse(raw);
+      if (Array.isArray(arr)) for (const k of arr) if (LAYERS.some((L) => L.key === k)) hiddenLayers.add(k);
+    }
+  } catch (e) { /* ignore */ }
+
+  function saveHidden() {
+    try {
+      if (typeof GM_setValue === 'function') GM_setValue(HIDDEN_KEY, JSON.stringify([...hiddenLayers]));
+    } catch (e) { /* ignore */ }
+  }
+  function toggleLayer(key) {
+    if (hiddenLayers.has(key)) hiddenLayers.delete(key); else hiddenLayers.add(key);
+    saveHidden();
+    rerender();
+  }
+  const isLayerShown = (key) => !hiddenLayers.has(key);
+
   function analyze(id, st) {
     const qty = Math.max(1, stockOf(id, st));
     const market = planMarket(id, qty);
@@ -798,9 +824,26 @@
     }
     h += `</div>`;
 
+    // ---------- 统一排序（放最上面：这是玩家最想先看到的结论）----------
+    const rankedShown = A.ranked.filter((p) => isLayerShown(p.layer));
+    h += `<div style="color:#8b95a8;font-size:11px;margin:0 0 3px">最优解 · 前五（每件净换回金币）</div>`;
+    if (!rankedShown.length) {
+      h += `<div style="color:#6b7486;padding:4px 0">${A.ranked.length ? '已显示的层里没有可执行的行为（右上角可开启更多层）' : '没有任何可执行的行为'}</div>`;
+    } else {
+      rankedShown.slice(0, 5).forEach((p, i) => {
+        h += `<div style="display:flex;gap:5px;align-items:baseline;padding:2px 0">`;
+        h += `<span style="width:16px">${['🥇', '🥈', '🥉', '4', '5'][i]}</span>`;
+        h += `<span>${badge(p.layer)}</span>`;
+        h += `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.title)}</span>`;
+        h += `<span style="color:#ffd479;font-weight:600;white-space:nowrap">${fmt(p.value)}</span>`;
+        h += `</div>`;
+      });
+    }
+
     // ---------- 分层明细 ----------
-    h += `<div style="color:#8b95a8;font-size:11px;margin-bottom:3px">各层收益 · 每件净换回金币</div>`;
+    h += `<div style="color:#8b95a8;font-size:11px;margin:10px 0 3px;border-top:1px solid #2b3344;padding-top:7px">各层收益 · 每件净换回金币</div>`;
     for (const L of LAYERS) {
+      if (!isLayerShown(L.key)) continue;
       const lay = A.layers[L.key];
       h += `<div style="margin-top:6px">`;
       h += `<div style="display:flex;align-items:baseline;gap:6px;color:${LAYER_BADGE[L.key][1]};font-size:11.5px;font-weight:600">`;
@@ -856,21 +899,6 @@
         if (lay.blocked.length > 2) h += `<div style="padding-left:18px;color:#5d6678;font-size:10.5px">另有 ${lay.blocked.length - 2} 条不可执行路径</div>`;
       }
       h += `</div>`;
-    }
-
-    // ---------- 统一排序 ----------
-    h += `<div style="color:#8b95a8;font-size:11px;margin:10px 0 3px;border-top:1px solid #2b3344;padding-top:7px">统一排序 · 前五（每件净换回金币）</div>`;
-    if (!A.ranked.length) {
-      h += `<div style="color:#6b7486;padding:4px 0">没有任何可执行的行为</div>`;
-    } else {
-      A.ranked.slice(0, 5).forEach((p, i) => {
-        h += `<div style="display:flex;gap:5px;align-items:baseline;padding:2px 0">`;
-        h += `<span style="width:16px">${['🥇', '🥈', '🥉', '4', '5'][i]}</span>`;
-        h += `<span>${badge(p.layer)}</span>`;
-        h += `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.title)}</span>`;
-        h += `<span style="color:#ffd479;font-weight:600;white-space:nowrap">${fmt(p.value)}</span>`;
-        h += `</div>`;
-      });
     }
 
     h += `<div style="color:#5d6678;font-size:10.5px;margin-top:7px">实时行情 ${priceTime ? esc(priceTime) : '—'} · 税 3% · 每 60 秒刷新 · 负收益照实显示</div>`;
@@ -972,7 +1000,12 @@
 
   // 浮窗内容超出 max-height 时，鼠标停在格子上滚轮即可滚动浮窗。
   // 浮窗是 pointer-events:none（不挡游戏点击），所以滚轮事件到不了它身上，
-  // 这里在 document 捕获阶段拦截并转发。滚动到头/尾时放行，不吞掉游戏自己的滚动。
+  // 这里在 document 捕获阶段拦截并转发。
+  //
+  // 滚到头/尾时**不能直接放行** —— 玩家本来想继续看浮窗下面的内容，
+  // 结果滚过头把整个仓库滚走了。所以到头/尾后进入「吸附」状态：
+  // 继续吞掉同方向的滚轮事件，直到玩家停手一小段时间（或反向滚动）才解锁。
+  let wheelLockUntil = 0;
   document.addEventListener('wheel', (e) => {
     if (!tip || tip.style.display === 'none') return;
     if (tip.scrollHeight <= tip.clientHeight + 1) return;      // 没溢出，不用管
@@ -980,10 +1013,32 @@
     // 只有鼠标在浮窗范围内（或就在当前格子上）才接管
     const inside = e.clientX >= t.left && e.clientX <= t.right && e.clientY >= t.top && e.clientY <= t.bottom;
     if (!inside && !slotOf(e.target)) return;
+
     const dy = e.deltaY;
+    const maxScroll = tip.scrollHeight - tip.clientHeight;
     const atTop = tip.scrollTop <= 0 && dy < 0;
-    const atBottom = tip.scrollTop + tip.clientHeight >= tip.scrollHeight - 1 && dy > 0;
-    if (atTop || atBottom) return;                             // 到头了，放行给游戏
+    const atBottom = tip.scrollTop >= maxScroll - 1 && dy > 0;
+    const now = Date.now();
+    const locked = now < wheelLockUntil;
+
+    if (atTop || atBottom) {
+      // 到头了：吞掉这次滚动并延长吸附时间，不让它穿透到游戏
+      wheelLockUntil = now + 350;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (locked) {
+      // 吸附期内：同方向的继续吞，反方向的解锁（玩家改主意了）
+      const wantUp = dy < 0;
+      const stickyDown = tip.scrollTop >= maxScroll - 1;
+      if ((stickyDown && !wantUp) || (!stickyDown && wantUp)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      wheelLockUntil = 0;
+    }
     tip.scrollTop += dy;
     e.preventDefault();
     e.stopPropagation();
@@ -1011,7 +1066,7 @@
   // 在 .al-trow 末尾插入「盈亏」列，并在已选汇总处给出合计。
   const AL_CLS = 'dvi-al-cell';
   const AL_SUM_CLS = 'dvi-al-sum';
-  const VERSION = '2.6.1';
+  const VERSION = '2.7.0';
 
   function styleOnce() {
     if (document.getElementById('dvi-al-style')) return;
@@ -1348,6 +1403,112 @@
 
   // 监听炼金界面
   try { watchAlchemy(); } catch (e) { /* ignore */ }
+
+  // ================= 右上角设置按钮 =================
+  // 游戏本身在右上角有菜单按钮，我们放在它左侧、稍微往下，避开游戏 UI。
+  let settingsBtn = null, settingsPanel = null;
+
+  function buildSettings() {
+    if (settingsBtn && document.body.contains(settingsBtn)) return;
+
+    settingsBtn = document.createElement('button');
+    settingsBtn.id = 'dvi-advisor-settings-btn';
+    settingsBtn.type = 'button';
+    settingsBtn.title = 'DVI 仓库处置顾问 · 显示设置';
+    settingsBtn.textContent = '⚙️';
+    settingsBtn.style.cssText = [
+      'position:fixed', 'top:12px', 'right:12px', 'z-index:2147483646',
+      'width:30px', 'height:30px', 'border-radius:8px',
+      'border:1px solid #3a4356', 'background:rgba(18,22,30,.92)', 'color:#e8ecf3',
+      'font-size:15px', 'line-height:1', 'cursor:pointer', 'padding:0',
+      'opacity:.55', 'transition:opacity .15s'
+    ].join(';');
+    settingsBtn.addEventListener('mouseenter', () => { settingsBtn.style.opacity = '1'; });
+    settingsBtn.addEventListener('mouseleave', () => { settingsBtn.style.opacity = '.55'; });
+    settingsBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleSettingsPanel();
+    });
+    document.body.appendChild(settingsBtn);
+
+    settingsPanel = document.createElement('div');
+    settingsPanel.id = 'dvi-advisor-settings';
+    settingsPanel.style.cssText = [
+      'position:fixed', 'top:48px', 'right:12px', 'z-index:2147483646',
+      'width:250px', 'display:none',
+      'background:rgba(18,22,30,.98)', 'color:#e8ecf3',
+      'border:1px solid #3a4356', 'border-radius:10px',
+      'box-shadow:0 10px 30px rgba(0,0,0,.55)',
+      'font:12.5px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif',
+      'padding:10px 12px'
+    ].join(';');
+    document.body.appendChild(settingsPanel);
+    paintSettingsPanel();
+  }
+
+  function paintSettingsPanel() {
+    if (!settingsPanel) return;
+    let h = `<div style="font-weight:600;font-size:13px;margin-bottom:2px">显示设置</div>`;
+    h += `<div style="color:#8b95a8;font-size:11px;margin-bottom:8px">关掉不关心的层，浮窗会更短更清爽</div>`;
+    for (const L of LAYERS) {
+      const on = isLayerShown(L.key);
+      h += `<label style="display:flex;align-items:center;gap:8px;padding:5px 0;cursor:pointer;user-select:none">`;
+      h += `<input type="checkbox" data-dvi-layer="${L.key}" ${on ? 'checked' : ''} style="cursor:pointer;margin:0">`;
+      h += `<span style="flex:1">${L.icon} ${L.name}</span>`;
+      h += `<span style="color:${on ? '#4ade80' : '#6b7486'};font-size:11px">${on ? '显示' : '隐藏'}</span>`;
+      h += `</label>`;
+    }
+    const nHidden = hiddenLayers.size;
+    if (nHidden) {
+      h += `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #2b3344;display:flex;align-items:center">`;
+      h += `<span style="color:#fbbf24;font-size:11px">已隐藏 ${nHidden} 层</span>`;
+      h += `<button type="button" data-dvi-reset="1" style="margin-left:auto;background:none;border:1px solid #3a4356;color:#7dd3fc;border-radius:6px;padding:2px 8px;font-size:11px;cursor:pointer;font-family:inherit">全部显示</button>`;
+      h += `</div>`;
+    }
+    h += `<div style="color:#5d6678;font-size:10.5px;margin-top:8px">v${VERSION} · 设置自动保存</div>`;
+    settingsPanel.innerHTML = h;
+
+    settingsPanel.querySelectorAll('input[data-dvi-layer]').forEach((el) => {
+      el.addEventListener('change', () => {
+        toggleLayer(el.dataset.dviLayer);
+        paintSettingsPanel();
+      });
+    });
+    const reset = settingsPanel.querySelector('[data-dvi-reset]');
+    if (reset) {
+      reset.addEventListener('click', () => {
+        hiddenLayers.clear();
+        saveHidden();
+        rerender();
+        paintSettingsPanel();
+      });
+    }
+  }
+
+  function toggleSettingsPanel(force) {
+    if (!settingsPanel) buildSettings();
+    const show = force === undefined ? settingsPanel.style.display === 'none' : force;
+    settingsPanel.style.display = show ? 'block' : 'none';
+    if (show) paintSettingsPanel();
+  }
+
+  // 点面板外部关闭
+  document.addEventListener('mousedown', (e) => {
+    if (!settingsPanel || settingsPanel.style.display === 'none') return;
+    if (settingsPanel.contains(e.target)) return;
+    if (settingsBtn && settingsBtn.contains(e.target)) return;
+    settingsPanel.style.display = 'none';
+  }, true);
+
+  // Esc 关闭
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && settingsPanel && settingsPanel.style.display !== 'none') {
+      settingsPanel.style.display = 'none';
+    }
+  }, true);
+
+  try { buildSettings(); } catch (e) { /* ignore */ }
 
   // ================= 菜单：精通点估值 =================
   try {
