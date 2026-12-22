@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         DVI 仓库处置顾问
 // @namespace    https://dviconomy.pages.dev/
-// @version      2.7.2
-// @description  在 Deep Vein Idle 仓库中，鼠标悬停道具时浮窗分层显示该物品的全部处置行为（市场/商人 / 炼金 / 家园 / 派生制作 / 精通），每种行为都给出每件净收益（含负收益），并统一排序；炼金界面额外标注每个可溶解物品的溶解盈亏。
+// @version      2.8.0
+// @description  在 Deep Vein Idle 仓库「自动整理」按钮左侧新增「仓库顾问」开关：点开后仓库窗口左侧外侧贴出等高面板（不遮挡仓库内容），鼠标悬停道具时面板分层显示该物品的全部处置行为（市场/商人 / 炼金 / 家园 / 派生制作 / 精通），每种行为都给出每件净收益（含负收益）并统一排序；面板随仓库开关自动显隐；炼金界面额外标注每个可溶解物品的溶解盈亏。
 // @author       solojoekr
 // @license      MIT
 // @updateURL    https://update.greasyfork.org/scripts/611578/DVI%20%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE.meta.js
@@ -45,7 +45,7 @@
   const TIER_PTS = [1, 1, 3, 10, 35, 120, 420, 1500];
   const RARITY_MULT = [1, 3, 10, 30, 100];
   const RARITY_NAMES = ['普通', '罕见', '稀有', '史诗', '传说'];
-  const RARITY_COLORS = ['#9aa4b2', '#4ade80', '#60a5fa', '#c084fc', '#fbbf24'];
+  const RARITY_COLORS = ['#a89a88', '#7bc47f', '#7fa8e0', '#c08ae0', '#e08a30'];
   const MARKET_TAX = 0.03;
 
   // ================= 工具函数 =================
@@ -667,7 +667,7 @@
 
   /**
    * 某物品「不溶解」的最优出路（每件金币）。
-   * 复用仓库浮窗的分层结果：市场 / 炼金以外的一切，取最大。
+   * 复用仓库顾问面板的分层结果：市场 / 炼金以外的一切，取最大。
    * 返回 { value, label, layer, plan } —— plan 是最优方案本体（用于提示）。
    *
    * 缓存 key 必须带上**金币与库存**：派生路径有资金约束（totalOther > coins 直接排除），
@@ -755,7 +755,16 @@
   }
 
   // ================= UI =================
+  // 仓库顾问面板：固定悬浮在屏幕左侧，替代原来的鼠标跟随浮窗。
+  // panelEnabled 表示用户是否点开了「仓库顾问」；未开启时悬停物品不显示任何东西。
   let tip, currentId = null, hideTimer = null;
+  let panelEnabled = false;
+
+  const PLACEHOLDER_HTML =
+    '<div style="color:#a89a88;text-align:center;padding:26px 10px">' +
+    '<div style="font-size:14px;font-weight:700;color:#e08a30;margin-bottom:6px">仓库处置顾问</div>' +
+    '<div style="font-size:12.5px;line-height:1.7">把鼠标停在仓库物品上，<br>这里会列出它的每一条处置建议。</div>' +
+    '</div>';
 
   function ensureTip() {
     if (tip && document.body.contains(tip)) return tip;
@@ -766,54 +775,106 @@
     tip.id = 'dvi-advisor-tip';
     tip.style.cssText = [
       'position:fixed', 'z-index:2147483647',
-      // 悬停时仍要能滚动（内容长时），所以 pointer-events 交给 hover 逻辑控制：
-      // 平时 none（不挡游戏点击），鼠标在浮窗上滚轮时由 wheel 监听器转发滚动。
       'pointer-events:none',
-      'max-width:470px', 'min-width:330px',
-      // 高度上限：派生路径多的物品（如陨铁锭 15 条）会把浮窗撑到上千像素，
-      // 盖住半个屏幕。限制在视口的 62% 以内，超出部分滚动查看。
-      // 用 max(240px, 62vh) 保底：视口异常矮时也不会塌成一条细黑条。
-      'max-height:max(240px,62vh)', 'min-height:60px',
+      'width:360px', 'max-width:calc(100vw - 32px)',
+      'max-height:calc(100vh - 72px)', 'min-height:60px',
       'overflow-y:auto', 'overflow-x:hidden', 'box-sizing:border-box',
-      'scrollbar-width:thin', 'scrollbar-color:#3a4356 transparent',
-      'background:rgba(18,22,30,.97)', 'color:#e8ecf3',
-      'border:1px solid #3a4356', 'border-radius:10px',
-      'box-shadow:0 10px 30px rgba(0,0,0,.55)',
-      'font:12.5px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif',
-      'padding:10px 12px', 'display:none'
+      'scrollbar-width:thin', 'scrollbar-color:#8a6a4a transparent',
+      'background:radial-gradient(120% 80% at 50% 0%, rgb(59,39,23) 0%, rgb(37,23,13) 65%, rgb(29,18,9) 100%)',
+      'color:rgb(245,230,200)',
+      'border:1px solid rgb(199,147,82)', 'border-radius:8px',
+      'box-shadow:rgba(199,147,82,0.6) 0 0 0 1px inset, 0 8px 22px rgba(0,0,0,.45)',
+      'font:13px/1.5 Mulish,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif',
+      'padding:12px 14px', 'display:none'
     ].join(';');
     document.body.appendChild(tip);
     return tip;
   }
 
+  /** 把面板贴到仓库窗口左侧外侧：跟仓库并排、紧贴窗口左边缘，不遮挡窗口内容 */
+  function positionPanel() {
+    if (!tip) return;
+    const win = openBankWindow();
+    const r = win ? win.getBoundingClientRect() : null;
+    if (r && r.width > 40 && r.height > 40) {
+      const pad = 8;
+      const avail = Math.max(120, r.left - pad * 2);   // 窗口左边缘到屏幕左边的可用宽度
+      tip.style.width = Math.min(360, avail) + 'px';
+      tip.style.maxWidth = avail + 'px';
+      tip.style.left = Math.max(8, Math.round(r.left - tip.offsetWidth - pad)) + 'px';
+      tip.style.top = Math.round(r.top) + 'px';
+      tip.style.maxHeight = Math.max(120, Math.round(r.height)) + 'px';
+    } else {
+      // 仓库窗口没打开时退回屏幕左上角
+      tip.style.left = '16px';
+      tip.style.top = '56px';
+      tip.style.width = '360px';
+      tip.style.maxHeight = 'calc(100vh - 72px)';
+      tip.style.maxWidth = 'calc(100vw - 32px)';
+    }
+  }
+
+  // 悬停仓库物品、面板显示处置建议时，暂时压制游戏原生的「物品信息」tooltip（DIV.tip），
+  // 避免两个信息框叠在一起看不清。鼠标离开物品回到占位、或关闭顾问时恢复。
+  let gameTipStyle = null;
+  function suppressGameTip(on) {
+    if (on) {
+      if (!gameTipStyle) {
+        gameTipStyle = document.createElement('style');
+        gameTipStyle.id = 'dvi-suppress-game-tip';
+        gameTipStyle.textContent = 'DIV.tip{display:none !important}';
+        document.head.appendChild(gameTipStyle);
+      }
+    } else if (gameTipStyle) {
+      gameTipStyle.remove();
+      gameTipStyle = null;
+    }
+  }
+
+  // 游戏给 .bank-grid 挂了 title="拖动排序"，鼠标停在格子上时浏览器会弹原生白色提示条，
+  // 那是浏览器画的，CSS 盖不住、也拦不掉，只能临时把 title 摘掉。
+  // 顾问开启且仓库开着时摘掉（原值存 data-dvi-title），关闭顾问或关仓库时还原。
+  function suppressNativeTitle(on) {
+    const grids = document.querySelectorAll('.bank-grid[title], .bank-grid [title]');
+    for (const el of grids) {
+      if (on) {
+        if (!el.hasAttribute('data-dvi-title')) el.setAttribute('data-dvi-title', el.getAttribute('title') || '');
+        el.removeAttribute('title');
+      } else if (el.hasAttribute('data-dvi-title')) {
+        el.setAttribute('title', el.getAttribute('data-dvi-title'));
+        el.removeAttribute('data-dvi-title');
+      }
+    }
+  }
+
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const LAYER_BADGE = {
-    market: ['市场', '#7dd3fc'],
-    alchemy: ['炼金', '#c084fc'],
-    house: ['家园', '#86efac'],
-    craft: ['派生', '#fdba74'],
-    mastery: ['精通', '#f9a8d4']
+    market: ['市场', '#7fa8e0'],
+    alchemy: ['炼金', '#c08ae0'],
+    house: ['家园', '#7bc47f'],
+    craft: ['派生', '#e09a5a'],
+    mastery: ['精通', '#d98ab0']
   };
   const badge = (layer) => {
-    const b = LAYER_BADGE[layer] || [layer, '#9aa4b6'];
+    const b = LAYER_BADGE[layer] || [layer, '#a89a88'];
     return `<span style="display:inline-block;padding:0 4px;margin-right:5px;border-radius:3px;background:${b[1]}22;color:${b[1]};font-size:10.5px;line-height:15px;vertical-align:1px">${b[0]}</span>`;
   };
-  const deltaColor = (d) => (d > 0 ? '#4ade80' : d < 0 ? '#f87171' : '#9aa4b6');
+  const deltaColor = (d) => (d > 0 ? '#7bc47f' : d < 0 ? '#d9705a' : '#a89a88');
 
   function render(id, st) {
     const rar = rarityOf(id);
     const qty = Math.max(1, stockOf(id, st));
     let h = '';
 
-    h += `<div style="display:flex;align-items:baseline;gap:8px;border-bottom:1px solid #2b3344;padding-bottom:6px;margin-bottom:7px">`;
+    h += `<div style="display:flex;align-items:baseline;gap:8px;border-bottom:1px solid #4a3a22;padding-bottom:6px;margin-bottom:7px">`;
     h += `<span style="font-size:14px;font-weight:600;color:${RARITY_COLORS[rar]}">${esc(itemName(id))}</span>`;
-    h += `<span style="margin-left:auto;color:#8b95a8;font-size:11px">库存 ${fmtInt(qty)}</span>`;
+    h += `<span style="margin-left:auto;color:#a89a88;font-size:11px">库存 ${fmtInt(qty)}</span>`;
     h += `</div>`;
 
     // 行情未就绪：不给结论，避免用过期价格误导
     if (!priceOk) {
-      h += `<div style="color:#fbbf24;padding:6px 0">${esc(priceErr || '正在获取实时行情')}…</div>`;
-      h += `<div style="color:#6b7486;font-size:11px">价格决定各层收益，稍后自动刷新</div>`;
+      h += `<div style="color:#e08a30;padding:6px 0">${esc(priceErr || '正在获取实时行情')}…</div>`;
+      h += `<div style="color:#7a6d5a;font-size:11px">价格决定各层收益，稍后自动刷新</div>`;
       return h;
     }
 
@@ -821,32 +882,32 @@
     const mpv = masteryPointValue();
 
     // 基准行
-    h += `<div style="font-size:11px;color:#8b95a8;margin-bottom:8px">`;
+    h += `<div style="font-size:11px;color:#a89a88;margin-bottom:8px">`;
     if (A.hasQuote) {
-      h += `基准（市场最优变现）<span style="color:#ffd479;font-weight:600">${fmt(A.base)}</span>/件 · 其余各层显示相对基准的差额`;
+      h += `基准（市场最优变现）<span style="color:#e08a30;font-weight:600">${fmt(A.base)}</span>/件 · 其余各层显示相对基准的差额`;
     } else {
-      h += `<span style="color:#fbbf24">市场与商人均不收 → 基准 0</span> · 变现只能靠炼金/家园/派生`;
+      h += `<span style="color:#e08a30">市场与商人均不收 → 基准 0</span> · 变现只能靠炼金/家园/派生`;
     }
     h += `</div>`;
 
     // ---------- 统一排序（放最上面：这是玩家最想先看到的结论）----------
     const rankedShown = A.ranked.filter((p) => isLayerShown(p.layer));
-    h += `<div style="color:#8b95a8;font-size:11px;margin:0 0 3px">最优解 · 前五（每件净换回金币）</div>`;
+    h += `<div style="color:#a89a88;font-size:11px;margin:0 0 3px">最优解 · 前五（每件净换回金币）</div>`;
     if (!rankedShown.length) {
-      h += `<div style="color:#6b7486;padding:4px 0">${A.ranked.length ? '已显示的层里没有可执行的行为（右上角可开启更多层）' : '没有任何可执行的行为'}</div>`;
+      h += `<div style="color:#7a6d5a;padding:4px 0">${A.ranked.length ? '已显示的层里没有可执行的行为（右上角可开启更多层）' : '没有任何可执行的行为'}</div>`;
     } else {
       rankedShown.slice(0, 5).forEach((p, i) => {
         h += `<div style="display:flex;gap:5px;align-items:baseline;padding:2px 0">`;
         h += `<span style="width:16px">${['🥇', '🥈', '🥉', '4', '5'][i]}</span>`;
         h += `<span>${badge(p.layer)}</span>`;
         h += `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.title)}</span>`;
-        h += `<span style="color:#ffd479;font-weight:600;white-space:nowrap">${fmt(p.value)}</span>`;
+        h += `<span style="color:#e08a30;font-weight:600;white-space:nowrap">${fmt(p.value)}</span>`;
         h += `</div>`;
       });
     }
 
     // ---------- 分层明细 ----------
-    h += `<div style="color:#8b95a8;font-size:11px;margin:10px 0 3px;border-top:1px solid #2b3344;padding-top:7px">各层收益 · 每件净换回金币</div>`;
+    h += `<div style="color:#a89a88;font-size:11px;margin:10px 0 3px;border-top:1px solid #4a3a22;padding-top:7px">各层收益 · 每件净换回金币</div>`;
     for (const L of LAYERS) {
       if (!isLayerShown(L.key)) continue;
       const lay = A.layers[L.key];
@@ -854,39 +915,39 @@
       h += `<div style="display:flex;align-items:baseline;gap:6px;color:${LAYER_BADGE[L.key][1]};font-size:11.5px;font-weight:600">`;
       h += `<span>${L.icon} ${L.name}层</span>`;
       if (L.key === 'mastery') {
-        h += `<span style="color:#6b7486;font-weight:400;font-size:10.5px">点估值 ${fmt(mpv.value)}/点${mpv.custom ? '（手动）' : '（全游戏最低每点成本）'}</span>`;
+        h += `<span style="color:#7a6d5a;font-weight:400;font-size:10.5px">点估值 ${fmt(mpv.value)}/点${mpv.custom ? '（手动）' : '（全游戏最低每点成本）'}</span>`;
       } else if (L.key === 'craft' && lay.total > lay.plans.length) {
-        h += `<span style="color:#6b7486;font-weight:400;font-size:10.5px">共 ${lay.total} 条，显示前 ${lay.plans.length}</span>`;
+        h += `<span style="color:#7a6d5a;font-weight:400;font-size:10.5px">共 ${lay.total} 条，显示前 ${lay.plans.length}</span>`;
       }
       h += `</div>`;
 
       if (!lay.plans.length) {
-        h += `<div style="color:#6b7486;font-size:11px;padding:2px 0 2px 18px">${esc(lay.empty || '无')}</div>`;
+        h += `<div style="color:#7a6d5a;font-size:11px;padding:2px 0 2px 18px">${esc(lay.empty || '无')}</div>`;
       } else {
         lay.plans.forEach((p) => {
           const d = p.value - A.base;
-          h += `<div style="padding:3px 0 3px 18px;border-bottom:1px dashed #232a37">`;
+          h += `<div style="padding:3px 0 3px 18px;border-bottom:1px dashed #3a2c1e">`;
           h += `<div style="display:flex;gap:6px;align-items:baseline">`;
           h += `<span style="font-weight:600">${esc(p.title)}</span>`;
           if (p.blocked) {
-            h += `<span style="margin-left:auto;color:#6b7486;font-size:11px;white-space:nowrap">不可执行</span>`;
+            h += `<span style="margin-left:auto;color:#7a6d5a;font-size:11px;white-space:nowrap">不可执行</span>`;
           } else {
-            h += `<span style="margin-left:auto;color:#ffd479;font-weight:600;white-space:nowrap">${fmt(p.value)}</span>`;
+            h += `<span style="margin-left:auto;color:#e08a30;font-weight:600;white-space:nowrap">${fmt(p.value)}</span>`;
             if (L.key !== 'market' && A.hasQuote) {
               h += `<span style="color:${deltaColor(d)};font-size:11px;white-space:nowrap;min-width:52px;text-align:right">${fmtSigned(d)}</span>`;
             }
           }
           h += `</div>`;
           if (p.blocked) {
-            h += `<div style="color:#f87171;font-size:11px">✕ ${esc(p.blocked)}</div>`;
+            h += `<div style="color:#d9705a;font-size:11px">✕ ${esc(p.blocked)}</div>`;
           } else {
-            h += `<div style="color:#9aa4b6;font-size:11px">${esc(p.detail || '')}`;
-            if (p.note) h += ` <span style="color:#fbbf24">· ${esc(p.note)}</span>`;
+            h += `<div style="color:#a89a88;font-size:11px">${esc(p.detail || '')}`;
+            if (p.note) h += ` <span style="color:#e08a30">· ${esc(p.note)}</span>`;
             if (L.key === 'mastery') {
               // 完整拆解放进 title（悬停可看），这里只留一行摘要 —— 每条省 2 行
               const full = `每点补款 ${fmt(p.costPerPoint)}｜点值 ${fmt(p.pointVal)} + 产物 ${fmt(p.prodVal)} − 补款 ${fmt(p.cash)} − 库存机会成本 ${fmt(p.opp)}`;
-              h += ` · <span style="color:#7dd3fc" title="${esc(full)}">每点 ${fmt(p.costPerPoint)}</span>`;
-              h += `<span style="color:#5d6678" title="${esc(full)}"> ⓘ</span>`;
+              h += ` · <span style="color:#7fa8e0" title="${esc(full)}">每点 ${fmt(p.costPerPoint)}</span>`;
+              h += `<span style="color:#6a5d50" title="${esc(full)}"> ⓘ</span>`;
             }
             h += `</div>`;
           }
@@ -897,85 +958,72 @@
       // 派生层被排除的路径：给出原因（只列 2 条，其余折叠）
       if (L.key === 'craft' && lay.blocked && lay.blocked.length) {
         lay.blocked.slice(0, 2).forEach((b) => {
-          h += `<div style="padding:2px 0 2px 18px;color:#6b7486;font-size:11px">`;
-          h += `<span style="color:#7d8698">${esc(b.chain)}</span> · <span style="color:#f87171">✕ ${esc(b.why)}</span>`;
+          h += `<div style="padding:2px 0 2px 18px;color:#7a6d5a;font-size:11px">`;
+          h += `<span style="color:#8a7a66">${esc(b.chain)}</span> · <span style="color:#d9705a">✕ ${esc(b.why)}</span>`;
           h += `</div>`;
         });
-        if (lay.blocked.length > 2) h += `<div style="padding-left:18px;color:#5d6678;font-size:10.5px">另有 ${lay.blocked.length - 2} 条不可执行路径</div>`;
+        if (lay.blocked.length > 2) h += `<div style="padding-left:18px;color:#6a5d50;font-size:10.5px">另有 ${lay.blocked.length - 2} 条不可执行路径</div>`;
       }
       h += `</div>`;
     }
 
-    h += `<div style="color:#5d6678;font-size:10.5px;margin-top:7px">实时行情 ${priceTime ? esc(priceTime) : '—'} · 税 3% · 每 60 秒刷新 · 负收益照实显示</div>`;
+    h += `<div style="color:#6a5d50;font-size:10.5px;margin-top:7px">实时行情 ${priceTime ? esc(priceTime) : '—'} · 税 3% · 每 60 秒刷新 · 负收益照实显示</div>`;
     return h;
   }
-  /**
-   * 浮窗定位：默认放在光标**左下方**。
-   * 原因：游戏的右键菜单固定开在光标右下方（实测 .item-menu 从格子右侧往下展开），
-   * 浮窗若也放右下就会整个盖住菜单。把浮窗放左边，两者天然错开。
-   *
-   * 高度已由 CSS max-height:62vh 封顶，所以优先向下放；
-   * 只有光标贴近屏幕底部、往下放不下时才向上翻，避免无谓地盖住上半屏。
-   */
-  function place(x, y) {
-    if (!tip) return;
-    // 防御：浮窗处于 display:none（hide 的 120ms 定时器刚触发）时 offsetWidth/Height 都是 0，
-    // 此时算出的位置会让浮窗塌成 0×0 —— 但它有背景色和边框，就会渲染成一条细黑条。
-    // 实测偶发出现横跨屏幕的黑线，根因就是 mousemove 在 hide 之后又调了 place()。
-    if (tip.style.display === 'none') return;
-    const w = tip.offsetWidth, h = tip.offsetHeight;
-    if (w < 2 || h < 2) return;          // 还没布局好，跳过本次定位
-
-    const pad = 16;
-    const vw = window.innerWidth, vh = window.innerHeight;
-    // 优先左侧
-    let left = x - w - pad;
-    if (left < 8) {
-      const right = x + pad;
-      left = right + w > vw - 8 ? Math.max(8, vw - w - 8) : right;
-    }
-    // 优先向下；确实放不下才向上
-    let top = y + pad;
-    if (top + h > vh - 8) {
-      const up = y - h - pad;
-      top = up >= 8 ? up : Math.max(8, vh - h - 8);
-    }
-    tip.style.left = Math.max(8, left) + 'px';
-    tip.style.top = Math.max(8, top) + 'px';
+  /** 面板固定悬浮在左侧，不再跟随鼠标。此处保留自检，防止空面板塌成黑条。 */
+  function checkThin() {
+    requestAnimationFrame(() => {
+      if (!tip || tip.style.display !== 'block') return;
+      const r = tip.getBoundingClientRect();
+      const thin = (r.height <= 30 && r.width >= 80) || (r.width <= 30 && r.height >= 80);
+      if (thin || r.width < 100 || r.height < 40) {
+        console.warn('[DVI 顾问] 面板尺寸异常，已收起', Math.round(r.width) + 'x' + Math.round(r.height));
+        hidePanel();
+      }
+    });
   }
 
-  function show(id, x, y) {
+  /** 面板已开启、但尚未悬停物品时，显示空白占位 */
+  function showPanel() {
+    if (!bankWindowOpen()) return;   // 仓库没开就不显示，避免留在主界面
+    ensureTip();
+    tip.innerHTML = PLACEHOLDER_HTML;
+    tip.style.display = 'block';
+    currentId = null;                // 回到占位 = 没有物品在显示，允许再次悬停同一物品正常触发
+    positionPanel();
+    tip.scrollTop = 0;
+    clearTimeout(hideTimer);
+    suppressGameTip(false);
+    checkThin();
+  }
+
+  /** 面板开启时，把物品处置建议渲染到面板里 */
+  function showItem(id) {
+    if (!panelEnabled) return;
+    // 已在显示同一物品（悬停时 mouseover 会因移入子元素重复触发）：不重渲染，避免闪烁
+    if (currentId === id && tip && tip.style.display === 'block') return;
     const st = getState();
     ensureTip();
     let html;
     try {
       html = render(id, st);
     } catch (e) {
-      // render 抛异常时不能让浮窗留着 —— 空内容 + 有背景/边框 = 一条细黑条
-      hideNow();
+      // render 抛异常时退回占位，不能让面板留着空内容 + 边框塌成黑条
+      showPanel();
       return;
     }
-    // 内容为空或过短同样不留浮窗
-    if (!html || html.length < 40) { hideNow(); return; }
+    // 内容为空或过短同样退回占位
+    if (!html || html.length < 40) { showPanel(); return; }
 
     currentId = id;
     tip.innerHTML = html;
     tip.style.display = 'block';
+    positionPanel();
     tip.scrollTop = 0;                       // 每次换物品都回到顶部
-    place(x, y);
     markOverflow();
     clearTimeout(hideTimer);
-    // 自检：下一帧确认浮窗尺寸正常。异常（塌成细条）就立刻收起，
-    // 这是黑条的最后一道防线 —— 宁可不要浮窗，也不能在屏幕上留一条黑线。
-    requestAnimationFrame(() => {
-      if (!tip || tip.style.display !== 'block') return;
-      const r = tip.getBoundingClientRect();
-      const thin = (r.height <= 30 && r.width >= 80) || (r.width <= 30 && r.height >= 80);
-      if (thin || r.width < 100 || r.height < 40) {
-        console.warn('[DVI 顾问] 浮窗尺寸异常，已收起', Math.round(r.width) + 'x' + Math.round(r.height));
-        hideNow();
-      }
-    });
+    suppressGameTip(true);
+    checkThin();
   }
 
   /** 内容超出 max-height 时，在顶部加一条「滚轮可看更多」提示 */
@@ -987,7 +1035,7 @@
       hint = document.createElement('div');
       hint.className = 'dvi-scroll-hint';
       hint.style.cssText = 'position:sticky;top:-10px;margin:-10px -12px 6px;padding:3px 12px;' +
-        'background:rgba(18,22,30,.96);border-bottom:1px solid #2b3344;color:#7dd3fc;font-size:10.5px;text-align:center';
+        'background:rgba(26,20,16,.96);border-bottom:1px solid #4a3a22;color:#7fa8e0;font-size:10.5px;text-align:center';
       hint.textContent = '↓ 内容较长，滚轮可滚动查看';
       tip.insertBefore(hint, tip.firstChild);
     } else if (!over && hint) {
@@ -995,16 +1043,71 @@
     }
   }
 
-  function hide() {
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => { if (tip) tip.style.display = 'none'; currentId = null; }, 120);
-  }
-
-  /** 立刻收起（不等防抖），用于渲染失败等需要马上让路的场合 */
-  function hideNow() {
+  /** 收起面板（用户点「仓库顾问」关闭，或面板出现异常时） */
+  function hidePanel() {
     clearTimeout(hideTimer);
     if (tip) tip.style.display = 'none';
     currentId = null;
+    suppressGameTip(false);
+    suppressNativeTitle(false);
+  }
+
+  /** 元素当前是否真的可见（自身与外层遮罩都不是隐藏态，且尺寸有效） */
+  function isShown(el) {
+    if (!el) return false;
+    const veil = el.closest('.bank-veil');
+    if (veil) {
+      const vcs = getComputedStyle(veil);
+      if (vcs.display === 'none' || vcs.visibility === 'hidden') return false;
+    }
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 40 && r.height > 40;
+  }
+
+  // 游戏里 .bank-window 不止一个（可能有隐藏的模板/副本），
+  // 必须取「带工具条的那个、且真可见」的窗口，否则会拿到 rect=0 的隐藏窗口误判。
+  function openBankWindow() {
+    const tools = document.querySelector('.bank-tools');
+    const main = tools ? tools.closest('.bank-window') : null;
+    if (isShown(main)) return main;
+    for (const w of document.querySelectorAll('.bank-window')) {
+      if (isShown(w)) return w;
+    }
+    return null;
+  }
+
+  /** 仓库窗口当前是否真的可见（用来跟顾问面板联动） */
+  function bankWindowOpen() {
+    return !!openBankWindow();
+  }
+
+  // 面板可见 = 用户开了顾问 且 仓库窗口开着。
+  // 关掉仓库时自动收起，重新打开仓库时按用户偏好自动恢复。
+  // 注意：仓库重渲染会造成瞬时 rect=0，所以「判定关闭」要连续几拍确认，否则悬停物品时面板会闪一下就没。
+  let closedStreak = 0;
+  function syncPanelVisibility() {
+    const open = bankWindowOpen();
+    if (panelEnabled && open) {
+      closedStreak = 0;
+      if (!tip || tip.style.display !== 'block') showPanel();
+      return;
+    }
+    // 用户主动关掉了顾问：立即收起，不用等确认
+    if (!panelEnabled) {
+      closedStreak = 0;
+      if (tip && tip.style.display === 'block') hidePanel();
+      return;
+    }
+    // 用户开着顾问、但仓库像关了：连续 3 拍（约 1.5 秒）仍关着才收起
+    if (tip && tip.style.display === 'block') {
+      closedStreak++;
+      if (closedStreak >= 3) {
+        closedStreak = 0;
+        hidePanel();
+      }
+    }
   }
 
   // ================= 事件绑定 =================
@@ -1017,33 +1120,28 @@
     return el || null;
   }
 
+  // 面板开启时：悬停物品 → 把处置建议渲染到左侧面板（不再跟随鼠标）
   document.addEventListener('mouseover', (e) => {
+    if (!panelEnabled) return;
     const el = slotOf(e.target);
     if (!el) return;
     const id = Number(el.dataset.item);
     if (!id) return;
-    show(id, e.clientX, e.clientY);
+    showItem(id);
   }, true);
 
-  document.addEventListener('mousemove', (e) => {
-    if (!tip || tip.style.display === 'none') return;
-    const el = slotOf(e.target);
-    if (!el) { hide(); return; }
-    const id = Number(el.dataset.item);
-    if (id !== currentId) { show(id, e.clientX, e.clientY); return; }
-    place(e.clientX, e.clientY);
-  }, true);
-
+  // 鼠标离开物品 → 面板回到空白占位（面板保持打开）
   document.addEventListener('mouseout', (e) => {
+    if (!panelEnabled) return;
     const el = slotOf(e.target);
-    if (el && !el.contains(e.relatedTarget)) hide();
+    if (el && !el.contains(e.relatedTarget)) showPanel();
   }, true);
 
-  // 浮窗内容超出 max-height 时，鼠标停在格子上滚轮即可滚动浮窗。
-  // 浮窗是 pointer-events:none（不挡游戏点击），所以滚轮事件到不了它身上，
+  // 面板内容超出 max-height 时，鼠标停在格子上滚轮即可滚动面板。
+  // 面板是 pointer-events:none（不挡游戏点击），所以滚轮事件到不了它身上，
   // 这里在 document 捕获阶段拦截并转发。
   //
-  // 滚到头/尾时**不能直接放行** —— 玩家本来想继续看浮窗下面的内容，
+  // 滚到头/尾时**不能直接放行** —— 玩家本来想继续看面板下面的内容，
   // 结果滚过头把整个仓库滚走了。所以到头/尾后进入「吸附」状态：
   // 继续吞掉同方向的滚轮事件，直到玩家停手一小段时间（或反向滚动）才解锁。
   let wheelLockUntil = 0;
@@ -1051,7 +1149,7 @@
     if (!tip || tip.style.display === 'none') return;
     if (tip.scrollHeight <= tip.clientHeight + 1) return;      // 没溢出，不用管
     const t = tip.getBoundingClientRect();
-    // 只有鼠标在浮窗范围内（或就在当前格子上）才接管
+    // 只有鼠标在面板范围内（或就在当前格子上）才接管
     const inside = e.clientX >= t.left && e.clientX <= t.right && e.clientY >= t.top && e.clientY <= t.bottom;
     if (!inside && !slotOf(e.target)) return;
 
@@ -1085,29 +1183,11 @@
     e.stopPropagation();
   }, { capture: true, passive: false });
 
-  // 浮窗已改为贴在光标左下方，与开在右下方的游戏右键菜单天然错开，
-  // 所以右键时不需要再强行隐藏浮窗 —— 两者可以并存，边看盈亏边操作。
-  // 这里只在菜单即将弹出时把浮窗重定位一次，避免它停在旧位置挡住菜单。
-  document.addEventListener('contextmenu', () => {
-    if (!tip || tip.style.display === 'none' || !currentId) return;
-    const m = document.querySelector('.item-menu[data-item-menu], [data-item-menu]');
-    if (!m) return;
-    const r = m.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return;
-    // 菜单矩形与浮窗矩形若仍有重叠，把浮窗挪到菜单左侧
-    const t = tip.getBoundingClientRect();
-    const overlap = !(t.right <= r.left || t.left >= r.right || t.bottom <= r.top || t.top >= r.bottom);
-    if (overlap) {
-      const left = r.left - t.width - 12;
-      tip.style.left = Math.max(8, left) + 'px';
-    }
-  }, true);
-
   // ================= 炼金界面增强 =================
   // 在 .al-trow 末尾插入「盈亏」列，并在已选汇总处给出合计。
   const AL_CLS = 'dvi-al-cell';
   const AL_SUM_CLS = 'dvi-al-sum';
-  const VERSION = '2.7.2';
+  const VERSION = '2.8.0';
 
   function styleOnce() {
     if (document.getElementById('dvi-al-style')) return;
@@ -1121,22 +1201,22 @@
       'html.m-on .al-table{--al-cols:minmax(0,1fr) 54px 54px 64px 104px !important}',
       '.dvi-al-cell{grid-column:6;justify-self:end;text-align:right;font-variant-numeric:tabular-nums;font-size:11.5px;line-height:1.3;white-space:nowrap}',
       '.dvi-al-cell b{font-weight:600}',
-      '.dvi-al-win{color:#4ade80}',
-      '.dvi-al-lose{color:#f87171}',
-      '.dvi-al-even{color:#9aa4b6}',
-      '.dvi-al-sub{color:#7d8698;font-size:10px}',
+      '.dvi-al-win{color:#7bc47f}',
+      '.dvi-al-lose{color:#d9705a}',
+      '.dvi-al-even{color:#a89a88}',
+      '.dvi-al-sub{color:#8a7a66;font-size:10px}',
       // 表头「盈亏」可点击切换排序
-      '.dvi-al-head{grid-column:6;justify-self:end;font-size:11px;color:#8b95a8;font-weight:600;cursor:pointer;user-select:none;background:none;border:0;padding:0;font-family:inherit}',
-      '.dvi-al-head:hover{color:#e8ecf3}',
-      '.dvi-al-head[aria-pressed="true"]{color:#ffd479}',
+      '.dvi-al-head{grid-column:6;justify-self:end;font-size:11px;color:#a89a88;font-weight:600;cursor:pointer;user-select:none;background:none;border:0;padding:0;font-family:inherit}',
+      '.dvi-al-head:hover{color:#f5e6c8}',
+      '.dvi-al-head[aria-pressed="true"]{color:#e08a30}',
       // 视觉重排：把 tbody 变成纵向 flex，用 order 控制显示次序。
       // 只改视觉顺序、不动 DOM —— 游戏的点击事件与重绘都不受影响。
       '.al-tbody.dvi-al-sorted{display:flex !important;flex-direction:column}',
       '.al-tbody.dvi-al-sorted>.al-trow{flex:0 0 auto}',
       // 赚的行整行轻微高亮，亏的压暗，一眼扫出该选哪些
-      '.al-trow.dvi-al-rowwin{box-shadow:inset 3px 0 0 #4ade80}',
+      '.al-trow.dvi-al-rowwin{box-shadow:inset 3px 0 0 #7bc47f}',
       '.al-trow.dvi-al-rowlose{opacity:.72}',
-      '.dvi-al-rank{display:inline-block;min-width:16px;margin-right:4px;color:#5d6678;font-size:10px;text-align:right}',
+      '.dvi-al-rank{display:inline-block;min-width:16px;margin-right:4px;color:#6a5d50;font-size:10px;text-align:right}',
       '.dvi-al-sum{margin:6px 0 4px;padding:6px 9px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);font-size:11.5px;line-height:1.6}',
       '.dvi-al-sum .dvi-al-row{display:flex;gap:10px;align-items:baseline}',
       '.dvi-al-sum .dvi-al-row>span:last-child{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}'
@@ -1282,13 +1362,13 @@
 
     let h = '';
     if (!priceOk) {
-      h = `<div class="dvi-al-row"><span style="color:#fbbf24">${esc(priceErr || '正在获取实时行情')}…</span></div>`;
+      h = `<div class="dvi-al-row"><span style="color:#e08a30">${esc(priceErr || '正在获取实时行情')}…</span></div>`;
     } else if (!job) {
-      h = `<div class="dvi-al-row"><span style="color:#8b95a8">先在上方选一种精华，这里会显示溶解盈亏</span></div>`;
+      h = `<div class="dvi-al-row"><span style="color:#a89a88">先在上方选一种精华，这里会显示溶解盈亏</span></div>`;
     } else {
       const essName = AL_JOB_NAME[job];
       h += `<div class="dvi-al-row"><span><b>溶解 → ${essName}</b> · 盈亏 = 精华价值 − 不溶解能换到的最高价（卖/挂单/商人/家园/制作）</span>` +
-        `<span style="color:#8b95a8;white-space:nowrap">${alSort === 1 ? '已按盈亏排序：赚的在前' : alSort === -1 ? '已按盈亏排序：亏的在前' : '按游戏排序（点「盈亏」表头可切回）'} · v${VERSION}</span></div>`;
+        `<span style="color:#a89a88;white-space:nowrap">${alSort === 1 ? '已按盈亏排序：赚的在前' : alSort === -1 ? '已按盈亏排序：亏的在前' : '按游戏排序（点「盈亏」表头可切回）'} · v${VERSION}</span></div>`;
       if (nSel) {
         const d = sumGain - sumAlt;
         const cls = d > 0 ? 'dvi-al-win' : d < 0 ? 'dvi-al-lose' : 'dvi-al-even';
@@ -1296,7 +1376,7 @@
         h += `<div class="dvi-al-row"><span>已选 ${nSel} 项（${nWin} 赚 / ${nLose} 亏）· 按现有库存</span>` +
           `<span class="${cls}"><b>合计${word} ${fmtSigned(d)}</b>（得 ${fmt(sumGain)} vs 变现 ${fmt(sumAlt)}）</span></div>`;
       } else {
-        h += `<div class="dvi-al-row"><span style="color:#8b95a8">点选行来选要溶解的物品 —— 勾选后这里给合计</span></div>`;
+        h += `<div class="dvi-al-row"><span style="color:#a89a88">点选行来选要溶解的物品 —— 勾选后这里给合计</span></div>`;
       }
     }
     if (sum.dataset.dviHtml !== h) { sum.innerHTML = h; sum.dataset.dviHtml = h; }
@@ -1431,17 +1511,17 @@
     try {
       if (tip && tip.style.display === 'block' && currentId) {
         const html = render(currentId, getState());
-        // 行情切换瞬间 render 可能返回空/极短内容，此时必须收起浮窗，
-        // 否则空浮窗带背景和边框会渲染成一条黑条
+        // 行情切换瞬间 render 可能返回空/极短内容，此时必须收起面板，
+        // 否则空面板带背景和边框会渲染成一条黑条
         if (html && html.length >= 40) {
           tip.innerHTML = html;
           markOverflow();
         } else {
-          hideNow();
+          hidePanel();
         }
       }
     } catch (e) {
-      try { hideNow(); } catch (e2) { /* ignore */ }
+      try { hidePanel(); } catch (e2) { /* ignore */ }
     }
     try { paintAlchemy(); } catch (e) { /* ignore */ }
   }
@@ -1497,7 +1577,7 @@
     settingsBtn.style.cssText = [
       'position:fixed', 'top:48px', 'right:12px', 'z-index:2147483646',
       'width:30px', 'height:30px', 'border-radius:8px',
-      'border:1px solid #3a4356', 'background:rgba(18,22,30,.92)', 'color:#e8ecf3',
+      'border:1px solid #5a4a2a', 'background:rgba(26,20,16,.92)', 'color:#f5e6c8',
       'font-size:15px', 'line-height:1', 'cursor:pointer', 'padding:0',
       'opacity:.55', 'transition:opacity .15s'
     ].join(';');
@@ -1518,8 +1598,8 @@
       // 近黑背景 + 无 min-height：一旦内容为空就会塌成一条 250x20 的黑条。
       // 给个最小高度兜底。
       'min-height:120px', 'box-sizing:border-box',
-      'background:rgba(18,22,30,.98)', 'color:#e8ecf3',
-      'border:1px solid #3a4356', 'border-radius:10px',
+      'background:rgba(26,20,16,.98)', 'color:#f5e6c8',
+      'border:1px solid #5a4a2a', 'border-radius:10px',
       'box-shadow:0 10px 30px rgba(0,0,0,.55)',
       'font:12.5px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif',
       'padding:10px 12px'
@@ -1532,23 +1612,23 @@
   function paintSettingsPanel() {
     if (!settingsPanel) return;
     let h = `<div style="font-weight:600;font-size:13px;margin-bottom:2px">显示设置</div>`;
-    h += `<div style="color:#8b95a8;font-size:11px;margin-bottom:8px">关掉不关心的层，浮窗会更短更清爽</div>`;
+    h += `<div style="color:#a89a88;font-size:11px;margin-bottom:8px">关掉不关心的层，面板会更短更清爽</div>`;
     for (const L of LAYERS) {
       const on = isLayerShown(L.key);
       h += `<label style="display:flex;align-items:center;gap:8px;padding:5px 0;cursor:pointer;user-select:none">`;
       h += `<input type="checkbox" data-dvi-layer="${L.key}" ${on ? 'checked' : ''} style="cursor:pointer;margin:0">`;
       h += `<span style="flex:1">${L.icon} ${L.name}</span>`;
-      h += `<span style="color:${on ? '#4ade80' : '#6b7486'};font-size:11px">${on ? '显示' : '隐藏'}</span>`;
+      h += `<span style="color:${on ? '#7bc47f' : '#7a6d5a'};font-size:11px">${on ? '显示' : '隐藏'}</span>`;
       h += `</label>`;
     }
     const nHidden = hiddenLayers.size;
     if (nHidden) {
-      h += `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #2b3344;display:flex;align-items:center">`;
-      h += `<span style="color:#fbbf24;font-size:11px">已隐藏 ${nHidden} 层</span>`;
-      h += `<button type="button" data-dvi-reset="1" style="margin-left:auto;background:none;border:1px solid #3a4356;color:#7dd3fc;border-radius:6px;padding:2px 8px;font-size:11px;cursor:pointer;font-family:inherit">全部显示</button>`;
+      h += `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #4a3a22;display:flex;align-items:center">`;
+      h += `<span style="color:#e08a30;font-size:11px">已隐藏 ${nHidden} 层</span>`;
+      h += `<button type="button" data-dvi-reset="1" style="margin-left:auto;background:none;border:1px solid #5a4a2a;color:#7fa8e0;border-radius:6px;padding:2px 8px;font-size:11px;cursor:pointer;font-family:inherit">全部显示</button>`;
       h += `</div>`;
     }
-    h += `<div style="color:#5d6678;font-size:10.5px;margin-top:8px">v${VERSION} · 设置自动保存</div>`;
+    h += `<div style="color:#6a5d50;font-size:10.5px;margin-top:8px">v${VERSION} · 设置自动保存</div>`;
     settingsPanel.innerHTML = h;
 
     settingsPanel.querySelectorAll('input[data-dvi-layer]').forEach((el) => {
@@ -1601,6 +1681,65 @@
   // 游戏界面是异步渲染的，过一会儿再量一次，确保按钮落在顶栏下方
   setTimeout(() => { try { positionSettings(); } catch (e) { /* ignore */ } }, 1500);
   setTimeout(() => { try { positionSettings(); } catch (e) { /* ignore */ } }, 4000);
+
+  // ================= 仓库顾问按钮 =================
+  // 把「仓库顾问」按钮插到游戏仓库工具条(.bank-tools)里「自动整理」按钮的左侧。
+  // 按钮直接沿用游戏 .bank-arrange 的原生样式（渐变底 + 金描边 + 立体阴影），保证视觉统一。
+  function ensureAdvisorButton() {
+    const tools = document.querySelector('.bank-tools');
+    if (!tools) return;
+    if (tools.querySelector('#dvi-advisor-btn')) return;
+    const autoBtn = tools.querySelector('button[data-bank-arrange]');
+    if (!autoBtn) return;
+
+    const btn = document.createElement('button');
+    btn.id = 'dvi-advisor-btn';
+    btn.type = 'button';
+    btn.className = 'bank-arrange';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.textContent = '仓库顾问';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      togglePanel();
+    });
+    tools.insertBefore(btn, autoBtn);
+    syncAdvisorBtn();
+  }
+
+  // 面板开启时按钮文字变金，其余与游戏按钮完全一致
+  function syncAdvisorBtn() {
+    const btn = document.querySelector('#dvi-advisor-btn');
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', panelEnabled ? 'true' : 'false');
+    btn.style.color = panelEnabled ? '#e08a30' : '';
+  }
+
+  function togglePanel(force) {
+    panelEnabled = force === undefined ? !panelEnabled : force;
+    syncAdvisorBtn();
+    // 只记录用户偏好；实际显隐交给 syncPanelVisibility（仓库没开就不显示）
+    syncPanelVisibility();
+  }
+
+  // 仓库工具条是游戏异步渲染的，出现后（或重新渲染后）补插按钮
+  function watchBankTools() {
+    const obs = new MutationObserver(() => {
+      if (!document.querySelector('#dvi-advisor-btn')) ensureAdvisorButton();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    ensureAdvisorButton();
+    // 仓库窗口的开关是游戏内部状态切换，挂一个低频轮询同步面板显隐 + 位置
+    setInterval(() => {
+      ensureAdvisorButton();
+      syncPanelVisibility();
+      const shown = !!(tip && tip.style.display === 'block');
+      suppressNativeTitle(shown);            // 面板在显示时，持续压掉「拖动排序」原生白条
+      if (shown) positionPanel();
+    }, 500);
+  }
+
+  try { watchBankTools(); } catch (e) { /* ignore */ }
 
   // ================= 菜单：精通点估值 =================
   try {
