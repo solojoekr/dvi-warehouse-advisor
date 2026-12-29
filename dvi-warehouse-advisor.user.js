@@ -1,10 +1,12 @@
 // ==UserScript==
 // @name         DVI 仓库处置顾问
 // @namespace    https://dviconomy.pages.dev/
-// @version      2.13.0
+// @version      2.13.1
 // @description  在 Deep Vein Idle 仓库「自动整理」按钮左侧新增「仓库顾问」开关：点开后仓库窗口左侧外侧贴出等高面板（不遮挡仓库内容），鼠标悬停道具时面板分层显示该物品的全部处置行为（市场/商人 / 炼金 / 家园 / 派生制作 / 精通），每种行为都给出每件净收益（含负收益）并统一排序；面板随仓库开关自动显隐；炼金界面额外标注每个可溶解物品的溶解盈亏。
 // @author       solojoekr
 // @license      MIT
+// @homepageURL  https://github.com/solojoekr/dvi-warehouse-advisor
+// @supportURL   https://github.com/solojoekr/dvi-warehouse-advisor/issues
 // @updateURL    https://update.greasyfork.org/scripts/611578/DVI%20%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE.meta.js
 // @downloadURL  https://update.greasyfork.org/scripts/611578/DVI%20%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE.user.js
 // @match        https://deepveinidle.com/*
@@ -1224,7 +1226,7 @@
   // 在 .al-trow 末尾插入「盈亏」列，并在已选汇总处给出合计。
   const AL_CLS = 'dvi-al-cell';
   const AL_SUM_CLS = 'dvi-al-sum';
-  const VERSION = '2.13.0';
+  const VERSION = '2.13.1';
 
   function styleOnce() {
     if (document.getElementById('dvi-al-style')) return;

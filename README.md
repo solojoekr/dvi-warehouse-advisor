@@ -70,7 +70,12 @@
 
 ## 版本更新
 
-**当前版本：Ver 2.13.0（2026/12/30）**
+**当前版本：Ver 2.13.1（2026/12/30）**
+
+- 发布：同步上架 **OpenUserJS**（安装链接见「安装」一节），并配置好 GitHub → OpenUserJS 的 webhook 自动同步
+- 元信息：脚本头补充 `@homepageURL`、`@supportURL` 指向 GitHub 仓库
+
+**Ver 2.13.0（2026/12/30）**
 
 - 兼容：与 **[SIK] DVI Insights** 等同样会改炼金表格的插件共存，不再冲突。SIK 追加的「金币/精华」列原样保留，本插件的「盈亏」列自动排到所有列的后面，两列各归其位
 - 修复：炼金表在装了 SIK 时表头与数值对不上、物品名被挤没、横向溢出（不再改写游戏的 `--al-cols` 列宽变量去抢列）
@@ -118,6 +123,10 @@
 **安装链接：** <https://update.greasyfork.org/scripts/611578/DVI%20%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE.user.js>
 
 **Greasy Fork 页面：** <https://greasyfork.org/zh-CN/scripts/611578-dvi-%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE>
+
+**OpenUserJS 安装链接：** <https://openuserjs.org/install/solojoker/DVI_%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE.user.js>
+
+**OpenUserJS 页面：** <https://openuserjs.org/scripts/solojoker/DVI_%E4%BB%93%E5%BA%93%E5%A4%84%E7%BD%AE%E9%A1%BE%E9%97%AE>
 
 ## 权限说明
 
