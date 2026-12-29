@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DVI 仓库处置顾问
 // @namespace    https://dviconomy.pages.dev/
-// @version      2.8.0
+// @version      2.13.0
 // @description  在 Deep Vein Idle 仓库「自动整理」按钮左侧新增「仓库顾问」开关：点开后仓库窗口左侧外侧贴出等高面板（不遮挡仓库内容），鼠标悬停道具时面板分层显示该物品的全部处置行为（市场/商人 / 炼金 / 家园 / 派生制作 / 精通），每种行为都给出每件净收益（含负收益）并统一排序；面板随仓库开关自动显隐；炼金界面额外标注每个可溶解物品的溶解盈亏。
 // @author       solojoekr
 // @license      MIT
@@ -619,6 +619,8 @@
   }
   const isLayerShown = (key) => !hiddenLayers.has(key);
 
+
+
   function analyze(id, st) {
     const qty = Math.max(1, stockOf(id, st));
     const market = planMarket(id, qty);
@@ -1068,12 +1070,28 @@
 
   // 游戏里 .bank-window 不止一个（可能有隐藏的模板/副本），
   // 必须取「带工具条的那个、且真可见」的窗口，否则会拿到 rect=0 的隐藏窗口误判。
+  // 游戏里「所有弹窗」都复用 .bank-window / .bank-veil：
+  // 仓库是 <section class="bank-window" data-bank-window>（外层 [data-bank-veil]），
+  // 但炼金锅是 <section class="bank-window al-window" data-al-window>，市场是 .market-window，
+  // 任务 / 强化 / 商店 / 统计 … 也全是 .bank-window。
+  // 只按 .bank-window + 可见来判断，会把“任何开着的游戏窗口”当成仓库 ——
+  // 所以顾问面板会跟着跑进炼金界面（而且位置还按炼金窗口算）。
+  // 仓库窗口的独有标志：带 data-bank-window 属性；老版本/兜底看工具条里有没有「自动整理」按钮。
+  function isBankWindowEl(w) {
+    if (!w) return false;
+    if (w.hasAttribute('data-bank-window')) return true;
+    return !!w.querySelector('button[data-bank-arrange]');
+  }
+
   function openBankWindow() {
     const tools = document.querySelector('.bank-tools');
     const main = tools ? tools.closest('.bank-window') : null;
-    if (isShown(main)) return main;
-    for (const w of document.querySelectorAll('.bank-window')) {
+    if (isBankWindowEl(main) && isShown(main)) return main;
+    for (const w of document.querySelectorAll('.bank-window[data-bank-window]')) {
       if (isShown(w)) return w;
+    }
+    for (const w of document.querySelectorAll('.bank-window')) {
+      if (isBankWindowEl(w) && isShown(w)) return w;
     }
     return null;
   }
@@ -1111,13 +1129,32 @@
   }
 
   // ================= 事件绑定 =================
-  // 实测游戏有三处物品格子：银行仓库(.bank-grid)、背包面板(.pack)、银行窗口里的携带中(.bank-pack)
+  // 只认「真正的仓库窗口」里的格子。
+  //
+  // 市场窗口和仓库窗口共用 .bank-window / .bank-tools / .bank-grid 类名，
+  // 光靠类名匹配会把市场里的物品格子也当成仓库格子 —— hover 市场物品就弹面板。
+  //
+  // 也不能用 openBankWindow()：它按「有 .bank-tools 且可见」挑窗口，市场窗口同样满足。
+  // 真正的区分标志是「自动整理」按钮 button[data-bank-arrange] —— 只有仓库工具条有，
+  // 市场工具条（搜索框 + 一仓库按钮）没有。
+  function isBankWindow(win) {
+    return !!win && !!win.querySelector('button[data-bank-arrange]');
+  }
   function slotOf(target) {
-    const el = target.closest && target.closest(
-      '.bank-grid .slot[data-item], .bank-pack .slot[data-item], .pack .slot[data-item], ' +
-      '.pack-grid .slot[data-item], [data-bank-grid] .slot[data-item]'
-    );
-    return el || null;
+    if (!target || !target.closest) return null;
+    const el = target.closest('.bank-grid .slot[data-item], .bank-pack .slot[data-item], [data-bank-grid] .slot[data-item]');
+    if (!el) return null;
+    // 格子必须位于真正的仓库窗口内。
+    // 市场窗口与仓库共用 .bank-window / .bank-tools / .bank-grid 类名，
+    // 区分标志是「自动整理」按钮 button[data-bank-arrange] —— 只有仓库工具条有。
+    const win = el.closest('.bank-window');
+    if (!isBankWindow(win)) return null;
+    const veil = win.closest('.bank-veil');
+    if (veil) {
+      const vcs = getComputedStyle(veil);
+      if (vcs.display === 'none' || vcs.visibility === 'hidden') return null;
+    }
+    return el;
   }
 
   // 面板开启时：悬停物品 → 把处置建议渲染到左侧面板（不再跟随鼠标）
@@ -1187,7 +1224,7 @@
   // 在 .al-trow 末尾插入「盈亏」列，并在已选汇总处给出合计。
   const AL_CLS = 'dvi-al-cell';
   const AL_SUM_CLS = 'dvi-al-sum';
-  const VERSION = '2.8.0';
+  const VERSION = '2.13.0';
 
   function styleOnce() {
     if (document.getElementById('dvi-al-style')) return;
@@ -1195,18 +1232,50 @@
     s.id = 'dvi-al-style';
     s.textContent = [
       // 游戏把表格列宽放在 CSS 变量 --al-cols 里（定义在 .al-table，窄屏还有 html.m-on 变体）。
-      // 首列是 minmax(0,1fr) 自适应，其余固定。追加一列让盈亏排在「溶解」右边，而不是掉到第二行。
-      // 优先级要压过 html.m-on .al-table，所以用 html 前缀 + !important。
-      'html .al-table{--al-cols:minmax(0,1fr) 56px 72px 64px 72px 132px !important}',
-      'html.m-on .al-table{--al-cols:minmax(0,1fr) 54px 54px 64px 104px !important}',
-      '.dvi-al-cell{grid-column:6;justify-self:end;text-align:right;font-variant-numeric:tabular-nums;font-size:11.5px;line-height:1.3;white-space:nowrap}',
+      // 首列是 minmax(0,1fr) 自适应，其余固定。
+      //
+      // ★ 绝对不要改 --al-cols，也不要用固定 grid-column:7 抢格子：
+      //   别的插件（[SIK] DVI Insights）是在游戏原有列之后「追加」自己的列 ——
+      //   它给 .al-table 加 .dvi-al-priced，写 `grid-template-columns: var(--al-cols) 6em`，
+      //   再把「金币/精华」表头/单元格 append 进 .al-thead / .al-trow 靠自动排位落进那条 6em 轨道。
+      //   我们早先把 --al-cols 撑成 7 列 + 固定 grid-column:7，结果：
+      //     · 对方的列被挤进我们中间（挤掉「溶解」的位置），它自己的 6em 轨道空在最右边；
+      //     · 固定列总宽超过 600px 窗口，第一列 minmax(0,1fr)（物品名）被压成 0 → 行里看不到物品名；
+      //     · 表头比行多出滚动条宽 + 字号差（表头字号比行小，同一个 6em 算出的宽度不同），表头与下面的值整体错位。
+      //   现在的做法：不碰 --al-cols；我们的盈亏列排到「表格里实际存在的所有列」之后，
+      //   列号在 paintAlchemy 里按表头实际网格项数动态取（+1），宽度由我们自己定。
+      //   grid-auto-flow:dense 是必须的：表头/行里我们是指定列的网格项，别的插件追加的列是自动排位。
+      //   自动排位遇到「前面已有指定列的项」时，游标会停在最后一列，后到的自动项会被挤到第二行；
+      //   dense 让自动项从行首重新找第一个空格，于是不管两个插件谁先 append，对方的列都稳定落进它自己的轨道。
+      //
+      // ★ 我们的列必须写进 grid-template-columns（显式轨道），不能只靠单元格撑出隐式轨道：
+      //   游戏每次勾选/重算都会把表头和行 innerHTML 整体重绘，我们的表头按钮/盈亏单元格会短暂消失；
+      //   若是隐式轨道，单元格一没这条轨道就跟着没了，整张表瞬间右移、60ms 后补回又弹回来
+      //   —— 就是「点选物品行时闪烁跳跃」。写成显式轨道后，列位置始终纹丝不动。
+      '.al-window .al-table:not(.kb-table){--dvi-al-w:104px}',
+      'html.m-on .al-window .al-table:not(.kb-table){--dvi-al-w:88px}',
+      '.al-window .al-table.dvi-al-priced:not(.kb-table){--dvi-al-w:88px}',
+      '.al-window .al-table:not(.kb-table) :is(.al-thead,.al-trow){grid-auto-flow:dense;grid-auto-columns:var(--dvi-al-w,104px)}',
+      '.al-window .al-table:not(.kb-table):not(.dvi-al-priced) :is(.al-thead,.al-trow){grid-template-columns:var(--al-cols) var(--dvi-al-w,104px)}',
+      // [SIK] 在时窗口只有 600px，游戏的 4 个数字列(56/72/64/72) + [SIK] 的 6em(81px) + 我们的 88px
+      // 会把首列「物品名」挤成 30px 看不到名字。只在这种时候把游戏那 4 个数字列收窄一点、列间距 8→6，
+      // 给物品名腾出 ~100px；没有 [SIK] 时不动游戏原列宽。
+      // 注意 --al-cols 依然只含「游戏自己的列」——[SIK] 的 `var(--al-cols) 6em` 就能正常接在后面。
+      'html:not(.m-on) .al-window .al-table.dvi-al-priced:not(.kb-table){--al-cols:minmax(0,1fr) 48px 60px 52px 60px}',
+      '.al-window .al-table.dvi-al-priced:not(.kb-table) :is(.al-thead,.al-trow){column-gap:6px}',
+      // [SIK] 用 `grid-template-columns: var(--al-cols) 6em` 追加列，但 6em 按各自元素的字号算：
+      // 表头字号（11~12px）比行字号（13.5~15px）小 → 同一个 6em 差十几像素，表头与行的列宽对不上。
+      // 这里把它的列宽统一成「6 × 行字号」（由脚本写入 --dvi-al-em），再把我们这列接在它后面。
+      // 限制在 >540px：≤540px 时 [SIK] 有自己的手机紧凑模板（媒体查询优先级更高），不抢它的。
+      '@media (min-width:541px){.al-window .al-table.dvi-al-priced:not(.kb-table) :is(.al-thead,.al-trow){grid-template-columns:var(--al-cols) calc(6 * var(--dvi-al-em, 14px)) var(--dvi-al-w,88px)}}',
+      '.dvi-al-cell{justify-self:end;text-align:right;font-variant-numeric:tabular-nums;font-size:11.5px;line-height:1.55;white-space:nowrap;max-width:100%;overflow:hidden}',
       '.dvi-al-cell b{font-weight:600}',
       '.dvi-al-win{color:#7bc47f}',
       '.dvi-al-lose{color:#d9705a}',
       '.dvi-al-even{color:#a89a88}',
-      '.dvi-al-sub{color:#8a7a66;font-size:10px}',
-      // 表头「盈亏」可点击切换排序
-      '.dvi-al-head{grid-column:6;justify-self:end;font-size:11px;color:#a89a88;font-weight:600;cursor:pointer;user-select:none;background:none;border:0;padding:0;font-family:inherit}',
+      '.dvi-al-sub{display:block;margin-top:1px;color:#8a7a66;font-size:10px;line-height:1.35;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}',
+      // 表头「盈亏」可点击切换排序（grid-column 由脚本按轨道数动态设置，见 paintAlchemy）
+      '.dvi-al-head{justify-self:end;font-size:11px;color:#a89a88;font-weight:600;cursor:pointer;user-select:none;background:none;border:0;padding:0;font-family:inherit}',
       '.dvi-al-head:hover{color:#f5e6c8}',
       '.dvi-al-head[aria-pressed="true"]{color:#e08a30}',
       // 视觉重排：把 tbody 变成纵向 flex，用 order 控制显示次序。
@@ -1235,10 +1304,13 @@
       tip += `｜改炼${AL_JOB_NAME[v.bestOther.job]}更赚：${fmt(v.bestOther.value)}`;
     }
     if (!v.isBest) tip += `｜★ 全局最优是「${v.overall.label}」${fmt(v.overall.value)}/件`;
-    // 副行：优先告诉玩家「最划算的是什么」，而不是只报两个数
+    // 副行：优先告诉玩家「最划算的是什么」，而不是只报两个数。
+    // 文案要短 —— 列宽有限，长了会溢出或与主行视觉上挤在一起。
     let sub;
     if (!v.isBest) {
-      sub = `<span class="dvi-al-sub dvi-al-lose">最划算：${esc(v.overall.label)}</span>`;
+      // 「溶解→家园精华」这类标签取箭头后的部分，短且够用；完整信息在 title 里
+      const short = String(v.overall.label).replace(/^溶解→/, '').replace(/^制作\s*/, '制作');
+      sub = `<span class="dvi-al-sub dvi-al-lose">→ ${esc(short)} 更赚</span>`;
     } else {
       sub = `<span class="dvi-al-sub dvi-al-win">★ 当前最划算</span>`;
     }
@@ -1261,6 +1333,126 @@
   /** 可排序的键：赚的在前；无价/不可溶解排最后 */
   const sortKeyOf = (v) => (v && v.unit > 0 ? v.delta : null);
 
+  /** 计算样式里的轨道像素列表（注意：Chrome 的 gridTemplateColumns 会把隐式轨道也算进去） */
+  function gridTracks(el) {
+    const raw = String((el && getComputedStyle(el).gridTemplateColumns) || '');
+    if (!raw || raw === 'none') return [];
+    return raw.split(/\s+/).map((v) => parseFloat(v)).filter((n) => isFinite(n));
+  }
+
+  /**
+   * 表格「已有多少列」——只能数表头里实际生成网格项的元素，不能数 getComputedStyle 的轨道：
+   * 因为 Chrome 的 gridTemplateColumns 包含隐式轨道，我们自己的列在里面，
+   * 拿它当列号会每画一次就 +1，凭空长出几十条轨道把整张表撑爆。
+   *   · 游戏表头 5 个（物品/产出/每小时/拥有/溶解）；窄屏 html.m-on 隐藏了「每小时」→ 4 个；
+   *   · [SIK] 的「金币/精华」表头也是表头里的一个子元素 → 自动 +1；
+   *   · 排除我们自己的 .dvi-al-head。
+   */
+  function columnCount(thead) {
+    if (!thead) return 5;
+    let n = 0, hasSik = false;
+    for (const el of thead.children) {
+      if (el.classList.contains('dvi-al-head')) continue;
+      if (el.classList.contains('dvi-al-cost-sort')) hasSik = true;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.position === 'absolute') continue;
+      n++;
+    }
+    // [SIK] 已经给表格挂了 .dvi-al-priced，但它的「金币/精华」表头刚被游戏重绘清掉、还没补回来：
+    // 那条 6em 轨道仍在模板里，列数要按「有它」算，否则我们会临时排到它的位置上（一帧闪动）。
+    const table = thead.closest ? thead.closest('.al-table') : null;
+    if (table && table.classList.contains('dvi-al-priced') && !hasSik) n += 1;
+    return n || 5;
+  }
+
+  /** 确保表头里有我们的「盈亏」按钮（旧版残留的 <span> 没有 click 监听器，要重建） */
+  function ensureAlchemyHead(thead) {
+    if (!thead) return null;
+    let h = thead.querySelector('.dvi-al-head');
+    if (!h || h.tagName !== 'BUTTON' || !h.dataset.dviBound) {
+      if (h) h.remove();
+      h = document.createElement('button');
+      h.type = 'button';
+      h.className = AL_CLS + ' dvi-al-head';
+      h.dataset.dviBound = '1';
+      h.title = '点击切换：赚的在前 → 亏的在前 → 恢复游戏排序\n盈亏 = 溶解成精华 vs 不溶解能换到的最高价（卖/挂单/商人/家园/制作）';
+      h.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        // 1 → -1 → 0 → 1
+        setAlSort(alSort === 1 ? -1 : alSort === -1 ? 0 : 1);
+      });
+      thead.appendChild(h);
+    }
+    // 新按钮立刻写上文案与按下态：否则重绘后那几帧里表头「盈亏」是空的（宽度 0 的空白）
+    const want = alSort === 1 ? '盈亏 ▾' : alSort === -1 ? '盈亏 ▴' : '盈亏';
+    if (h.textContent !== want) h.textContent = want;
+    const pr = alSort === 0 ? 'false' : 'true';
+    if (h.getAttribute('aria-pressed') !== pr) h.setAttribute('aria-pressed', pr);
+    return h;
+  }
+
+  /**
+   * 同步补回「空壳节点」：表头盈亏按钮 + 每行的盈亏单元格（只建节点、定列号，不算文案）。
+   * 游戏每次勾选/重算都会 innerHTML 整体重绘表头和行，我们的节点随之被清掉；
+   * MutationObserver 是微任务，在浏览器绘制之前调用这里，就能保证本帧里列和单元格一直在，
+   * 不会出现「列短暂消失 → 整表横跳 → 防抖补回 → 再弹一下」的闪烁跳跃。
+   */
+  function ensureAlchemyShell() {
+    let needFill = false;
+    try {
+      const tbody = document.querySelector('.al-tbody[data-al-rows]');
+      const thead = document.querySelector('.al-thead');
+      if (!tbody || !thead) return false;
+      const colIdx = String(columnCount(thead) + 1);
+      const head = ensureAlchemyHead(thead);
+      if (head && head.style.gridColumn !== colIdx) head.style.gridColumn = colIdx;
+      for (const row of tbody.querySelectorAll('.al-trow[data-item]')) {
+        let cell = row.querySelector('.' + AL_CLS);
+        if (!cell) {
+          cell = document.createElement('span');
+          cell.className = AL_CLS;
+          row.appendChild(cell);
+        }
+        if (!cell.dataset.dviHtml) needFill = true;
+        if (cell.style.gridColumn !== colIdx) cell.style.gridColumn = colIdx;
+      }
+    } catch (e) { /* ignore */ }
+    return needFill;
+  }
+
+  /**
+   * 表头与每一行必须共用同一套列轨道，否则表头文字跟下面的数值对不上。
+   * 两边实际可用宽度可能差两块：
+   *   1) 竖向滚动条只在 .al-tbody 里，行比表头窄一个滚动条宽；
+   *   2) 别的插件用 em 追加列时（[SIK] 的 `var(--al-cols) 6em`），表头字号比行字号小（11~12px vs 13.5~15px），
+   *      同一个 6em 算出来的像素宽度就不一样。
+   * 把差额补到表头右内边距上，让两边的 fr 首列一样宽，后面所有右对齐的列就严格对齐。
+   */
+  function alignAlchemyColumns(tbody, thead, sampleRow) {
+    if (!thead || !sampleRow) return;
+    try {
+      // [SIK] 的 `6em` 在表头（12px）和行（15px）里算出不同宽度 → 先把 em 基准统一成行字号
+      const table = tbody.closest('.al-table');
+      if (table) {
+        const em = parseFloat(getComputedStyle(sampleRow).fontSize) || 0;
+        if (em > 0 && parseFloat(table.style.getPropertyValue('--dvi-al-em')) !== em) {
+          table.style.setProperty('--dvi-al-em', em + 'px');
+        }
+      }
+      const headT = gridTracks(thead);
+      const rowT = gridTracks(sampleRow);
+      const sumFixed = (a) => a.slice(1).reduce((s, n) => s + n, 0);
+      const sb = Math.max(0, tbody.offsetWidth - tbody.clientWidth);
+      const rowPR = parseFloat(getComputedStyle(sampleRow).paddingRight) || 0;
+      let pad = rowPR + sb;
+      if (headT.length > 1 && headT.length === rowT.length) pad += sumFixed(rowT) - sumFixed(headT);
+      pad = Math.max(0, Math.round(pad));
+      const cur = parseFloat(getComputedStyle(thead).paddingRight) || 0;
+      if (Math.round(cur) !== pad) thead.style.paddingRight = pad + 'px';
+    } catch (e) { /* ignore */ }
+  }
+
   function paintAlchemy() {
     const tbody = document.querySelector('.al-tbody[data-al-rows]');
     if (!tbody) return;
@@ -1271,33 +1463,19 @@
     const rows = [...tbody.querySelectorAll('.al-trow[data-item]')];
     if (!rows.length) return;
 
-    // 表头补一列（可点击切换排序）
-    // 注意：不能只判断「存在就跳过」—— 旧版本脚本留的是 <span>，没有 click 监听器，
-    // 会导致表头点了没反应。这里每次都校验标签类型，不对就重建。
+    // 补回表头「盈亏」按钮和每行的盈亏单元格节点（游戏重绘后它们会被清掉），再逐个算文案
+    ensureAlchemyShell();
     const thead = document.querySelector('.al-thead');
-    if (thead) {
-      let h = thead.querySelector('.dvi-al-head');
-      if (!h || h.tagName !== 'BUTTON' || !h.dataset.dviBound) {
-        if (h) h.remove();
-        h = document.createElement('button');
-        h.type = 'button';
-        h.className = AL_CLS + ' dvi-al-head';
-        h.dataset.dviBound = '1';
-        h.title = '点击切换：赚的在前 → 亏的在前 → 恢复游戏排序\n盈亏 = 溶解成精华 vs 不溶解能换到的最高价（卖/挂单/商人/家园/制作）';
-        h.addEventListener('click', (ev) => {
-          ev.preventDefault();
-          ev.stopPropagation();
-          // 1 → -1 → 0 → 1
-          setAlSort(alSort === 1 ? -1 : alSort === -1 ? 0 : 1);
-        });
-        thead.appendChild(h);
-      }
-    }
+    // 我们的列号 = 表格里已有的列数 + 1。列数按表头实际网格项数动态算，不写死：
+    // 游戏 5 列 / 窄屏 4 列（隐藏每小时）/ [SIK] 再追加一列，我们永远排在最后。
+    const colIdx = String(columnCount(thead) + 1);
+
     const headBtn = thead ? thead.querySelector('.dvi-al-head') : null;
     if (headBtn) {
       const txt = alSort === 1 ? '盈亏 ▾' : alSort === -1 ? '盈亏 ▴' : '盈亏';
       if (headBtn.textContent !== txt) headBtn.textContent = txt;
       headBtn.setAttribute('aria-pressed', alSort === 0 ? 'false' : 'true');
+      if (headBtn.style.gridColumn !== colIdx) headBtn.style.gridColumn = colIdx;
     }
 
     let sumGain = 0, sumAlt = 0, nWin = 0, nLose = 0, nSel = 0;
@@ -1313,6 +1491,7 @@
         cell.className = AL_CLS;
         row.appendChild(cell);
       }
+      if (cell.style.gridColumn !== colIdx) cell.style.gridColumn = colIdx;
       const html = verdictHTML(v);
       if (cell.dataset.dviHtml !== html) { cell.innerHTML = html; cell.dataset.dviHtml = html; }
 
@@ -1334,6 +1513,9 @@
         if (v.delta > 0.5) nWin++; else if (v.delta < -0.5) nLose++;
       }
     }
+
+    // 表头与数据行对齐（滚动条宽度差 / 别的插件 em 轨道宽度差，统一补到表头右内边距）
+    alignAlchemyColumns(tbody, thead, rows[0]);
 
     // ---- 排序（只改视觉顺序，不动 DOM）----
     if (alSort !== 0 && job) {
@@ -1411,8 +1593,14 @@
         (k === null ? noKey : withKey).push({ r, k });
       }
       withKey.sort((a, b) => (alSort > 0 ? b.k - a.k : a.k - b.k));
-      withKey.concat(noKey).forEach((e, i) => { e.r.style.order = String(i); });
-      tbody.classList.add('dvi-al-sorted');
+      // 赋值前先比较：浏览器只要 set 属性就派发 mutation，不管值变没变。
+      // 不比较的话会形成「设置 order → observer 触发 → 再设置 order」的死循环，
+      // 表现为界面持续重排、横向滚动条反复闪现。
+      withKey.concat(noKey).forEach((e, i) => {
+        const v = String(i);
+        if (e.r.style.order !== v) e.r.style.order = v;
+      });
+      if (!tbody.classList.contains('dvi-al-sorted')) tbody.classList.add('dvi-al-sorted');
     } catch (e) { /* ignore */ }
   }
 
@@ -1448,15 +1636,25 @@
         const inAl = (t.closest && (t.closest('.al-window') || t.closest('.al-products') || t.closest('.al-tbody'))) ||
                      (t.querySelector && t.querySelector('.al-window, .al-tbody, .al-trow'));
         if (!inAl) continue;
-        // 行被重绘（childList）或 order 被清空（attributes）→ 必须立刻重排
-        if (m.type === 'childList' || (m.type === 'attributes' && m.attributeName === 'style')) needSort = true;
+        // 行被重绘（childList）→ 必须立刻重排。游戏重绘 tbody 会清空行内 order，
+        // 靠 childList 就能捕获，不需要监听 style（监听 style 会和我们自己写 order 互相触发）。
+        if (m.type === 'childList') needSort = true;
         needPaint = true;
       }
-      // 先同步重排（消除闪跳），再走防抖补文案
-      if (needSort) resortNow();
+      // 先同步补回被游戏重绘清掉的表头按钮/盈亏单元格，再同步重排（消除闪跳），最后走防抖补文案。
+      // 顺序很重要：补节点必须在浏览器绘制前完成，否则会出现列/内容缺失的一帧。
+      if (needSort) {
+        const needFill = ensureAlchemyShell();
+        resortNow();
+        // 刚重建的行/表头：盈亏文案也同步补上（整表只有十几行，计算走缓存）。
+        // 若只靠 60ms 防抖，会出现 3~4 帧「盈亏列空白」再刷出来 —— 看着就是一闪。
+        if (needFill) { try { paintAlchemy(); } catch (e) { /* ignore */ } }
+      }
       if (needPaint) scheduleAlchemy();
     });
-    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'class', 'data-picked', 'style'] });
+    // 注意：attributeFilter 里不要加 style —— 我们自己会写 style.order，
+    // 监听它会与 resortNow() 互相触发形成死循环。
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed', 'class', 'data-picked'] });
     scheduleAlchemy();
   }
 
@@ -1621,6 +1819,7 @@
       h += `<span style="color:${on ? '#7bc47f' : '#7a6d5a'};font-size:11px">${on ? '显示' : '隐藏'}</span>`;
       h += `</label>`;
     }
+
     const nHidden = hiddenLayers.size;
     if (nHidden) {
       h += `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #4a3a22;display:flex;align-items:center">`;
@@ -1685,8 +1884,20 @@
   // ================= 仓库顾问按钮 =================
   // 把「仓库顾问」按钮插到游戏仓库工具条(.bank-tools)里「自动整理」按钮的左侧。
   // 按钮直接沿用游戏 .bank-arrange 的原生样式（渐变底 + 金描边 + 立体阴影），保证视觉统一。
+  /** 仓库窗口自己的工具条（市场等弹窗同样有 .bank-tools，必须限定在真正的仓库窗口里找） */
+  function bankTools() {
+    const direct = document.querySelector('.bank-window[data-bank-window] .bank-tools');
+    if (direct) return direct;
+    for (const w of document.querySelectorAll('.bank-window')) {
+      if (!isBankWindowEl(w)) continue;
+      const t = w.querySelector('.bank-tools');
+      if (t) return t;
+    }
+    return null;
+  }
+
   function ensureAdvisorButton() {
-    const tools = document.querySelector('.bank-tools');
+    const tools = bankTools();
     if (!tools) return;
     if (tools.querySelector('#dvi-advisor-btn')) return;
     const autoBtn = tools.querySelector('button[data-bank-arrange]');
