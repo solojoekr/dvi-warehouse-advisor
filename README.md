@@ -153,6 +153,8 @@
 
 <https://github.com/solojoekr/dvi-warehouse-advisor>
 
+发布与多平台同步（Greasy Fork / OpenUserJS 自动更新）的流程说明见 [docs/RELEASING.md](./docs/RELEASING.md)。
+
 ## 已知的局限
 
 - 精通层的收益依赖「精通点估值」这个假设值，默认口径是全游戏最低每点原料成本，跟你自己的实际情况可能不一样，可以手动改
